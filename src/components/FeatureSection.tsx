@@ -2,18 +2,35 @@
 
 import React, { useState, useRef } from "react";
 import Link from "next/link";
-import { 
-  MessageSquare, 
-  Upload, 
-  Sparkles, 
-  Mic, 
-  Play, 
-  Menu, 
-  FileText, 
-  Video, 
-  FileSpreadsheet, 
-  Headphones 
+import {
+  MessageSquare,
+  Upload,
+  SquareSparkles,
+  Mic,
+  Play,
+  Menu,
 } from "lucide-react";
+
+const MINIMAL_FEATURE_CARDS = [
+  {
+    title: "Bring your own materials",
+    description:
+      "From PDFs and YouTube videos to slides and even recorded lectures, learn everything your way.",
+    icon: Upload,
+  },
+  {
+    title: "Test your knowledge",
+    description:
+      "Create personalized exams, get answer breakdowns, and track your progress.",
+    icon: SquareSparkles,
+  },
+  {
+    title: "Talk with an AI Tutor",
+    description:
+      "Talk to an AI tutor to simplify ideas and receive guidance on the content.",
+    icon: Mic,
+  },
+] as const;
 
 const YOUTUBE_SUMMARY_VIDEO =
   "https://learnnova.s3.us-east-1.amazonaws.com/yoytube_summary.mp4";
@@ -36,7 +53,7 @@ export function FeatureSection() {
   };
 
   return (
-    <section id="features" className="w-full max-w-[1240px] mx-auto px-4 sm:px-6 py-16 md:py-24">
+    <section id="features" className="w-full max-w-[1168px] mx-auto px-4 sm:px-6 py-16 md:py-24">
       {/* Section Header */}
       <div className="text-center max-w-2xl mx-auto mb-12 sm:mb-16">
         <h2 className="text-3xl sm:text-4xl md:text-5xl font-semibold text-neutral-900 tracking-[-0.03em] mb-4">
@@ -48,11 +65,11 @@ export function FeatureSection() {
       </div>
 
       {/* Flagship Feature Card: Summary, quizzes, podcast, and more */}
-      <div className="w-full bg-[#f3f4f6] rounded-3xl sm:rounded-[36px] border border-neutral-200/90 p-6 sm:p-9 lg:p-11 mb-8 shadow-xs">
+      <div className="w-full bg-[#f6f6f6] rounded-3xl sm:rounded-[28px] border border-[#e7e7e7] pt-6 sm:pt-9 lg:pt-11 px-6 sm:px-9 lg:px-11 pb-0 overflow-hidden mb-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
           
           {/* Left Text Box */}
-          <div className="lg:col-span-4 space-y-4">
+          <div className="lg:col-span-4 space-y-4 lg:pb-11">
             <div className="w-10 h-10 rounded-2xl bg-white border border-neutral-200 flex items-center justify-center text-neutral-900 shadow-2xs">
               <MessageSquare className="w-5 h-5 fill-neutral-900" />
             </div>
@@ -77,7 +94,7 @@ export function FeatureSection() {
           </div>
 
           {/* Right: Embedded Video Player + AI Notes Interface */}
-          <div className="lg:col-span-8 bg-[#18181b] rounded-2xl sm:rounded-[26px] border border-neutral-800 shadow-2xl overflow-hidden text-white">
+          <div className="lg:col-span-8 self-end bg-[#18181b] rounded-t-2xl sm:rounded-t-[24px] rounded-b-none border border-b-0 border-neutral-800 shadow-2xl overflow-hidden text-white">
             
             {/* Player Top Bar */}
             <div className="bg-[#121214] px-4 py-3 flex items-center justify-between border-b border-neutral-800 text-xs text-neutral-300">
@@ -281,103 +298,25 @@ export function FeatureSection() {
         </div>
       </div>
 
-      {/* 3 Grid Sub-cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Card 1: Upload any content */}
-        <Link 
-          href="/app"
-          className="bg-[#f3f4f6] rounded-3xl sm:rounded-[32px] border border-neutral-200/90 p-7 sm:p-8 flex flex-col justify-between hover:border-neutral-300 transition-all hover:shadow-md cursor-pointer group"
-        >
-          <div>
-            <div className="w-10 h-10 rounded-2xl bg-white border border-neutral-200 flex items-center justify-center text-neutral-900 mb-6 shadow-2xs group-hover:scale-110 transition-transform">
-              <Upload className="w-5 h-5" />
-            </div>
+      {/* 3 Minimal Feature Cards */}
+      <div className="w-full grid grid-cols-1 md:grid-cols-3 gap-6">
+        {MINIMAL_FEATURE_CARDS.map(({ title, description, icon: Icon }) => (
+          <Link
+            key={title}
+            href="/app"
+            className="w-full min-h-[247px] lg:h-[247px] bg-[#f6f6f6] hover:bg-[#f1f1f1] rounded-3xl border border-[#e7e7e7] hover:border-[#d4d4d4] p-7 sm:p-8 flex flex-col justify-start transition-colors cursor-pointer"
+          >
+            <Icon className="w-5 h-5 text-[#111111] mb-6 shrink-0" strokeWidth={1.9} />
 
-            <h3 className="text-xl sm:text-[22px] font-semibold text-neutral-900 tracking-tight mb-3">
-              Upload any content
+            <h3 className="text-[19px] sm:text-[20px] font-semibold text-[#111111] tracking-[-0.02em] leading-snug mb-2">
+              {title}
             </h3>
 
-            <p className="text-neutral-600 text-sm leading-relaxed mb-6">
-              From PDFs and YouTube videos to slides and even recorded lectures, learn everything your way.
+            <p className="text-[#666666] text-[14.5px] sm:text-[15px] font-normal leading-[1.55]">
+              {description}
             </p>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5 pt-2">
-            <span className="px-2.5 py-1 rounded-md bg-white border border-neutral-200 text-xs font-medium text-neutral-700 flex items-center gap-1">
-              <FileText className="w-3 h-3 text-red-500" /> PDF
-            </span>
-            <span className="px-2.5 py-1 rounded-md bg-white border border-neutral-200 text-xs font-medium text-neutral-700 flex items-center gap-1">
-              <Video className="w-3 h-3 text-red-600" /> YouTube
-            </span>
-            <span className="px-2.5 py-1 rounded-md bg-white border border-neutral-200 text-xs font-medium text-neutral-700 flex items-center gap-1">
-              <Headphones className="w-3 h-3 text-purple-600" /> Audio
-            </span>
-            <span className="px-2.5 py-1 rounded-md bg-white border border-neutral-200 text-xs font-medium text-neutral-700 flex items-center gap-1">
-              <FileSpreadsheet className="w-3 h-3 text-amber-500" /> Slides
-            </span>
-          </div>
-        </Link>
-
-        {/* Card 2: Test your knowledge */}
-        <Link 
-          href="/app"
-          className="bg-[#f3f4f6] rounded-3xl sm:rounded-[32px] border border-neutral-200/90 p-7 sm:p-8 flex flex-col justify-between hover:border-neutral-300 transition-all hover:shadow-md cursor-pointer group"
-        >
-          <div>
-            <div className="w-10 h-10 rounded-2xl bg-white border border-neutral-200 flex items-center justify-center text-neutral-900 mb-6 shadow-2xs group-hover:scale-110 transition-transform">
-              <Sparkles className="w-5 h-5" />
-            </div>
-
-            <h3 className="text-xl sm:text-[22px] font-semibold text-neutral-900 tracking-tight mb-3">
-              Test your knowledge
-            </h3>
-
-            <p className="text-neutral-600 text-sm leading-relaxed mb-6">
-              Create personalized exams, get answer breakdowns, and track your progress.
-            </p>
-          </div>
-
-          <div className="bg-white rounded-2xl p-3 border border-neutral-200/90 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-neutral-600 mb-1.5">
-              <span className="font-medium text-neutral-900">Personalized Exam</span>
-              <span className="text-emerald-600 font-semibold">94% Mastery</span>
-            </div>
-            <div className="w-full h-1.5 bg-neutral-100 rounded-full overflow-hidden">
-              <div className="w-[94%] h-full bg-emerald-500 rounded-full"></div>
-            </div>
-          </div>
-        </Link>
-
-        {/* Card 3: Talk with an AI Tutor */}
-        <Link 
-          href="/app"
-          className="bg-[#f3f4f6] rounded-3xl sm:rounded-[32px] border border-neutral-200/90 p-7 sm:p-8 flex flex-col justify-between hover:border-neutral-300 transition-all hover:shadow-md cursor-pointer group"
-        >
-          <div>
-            <div className="w-10 h-10 rounded-2xl bg-white border border-neutral-200 flex items-center justify-center text-neutral-900 mb-6 shadow-2xs group-hover:scale-110 transition-transform">
-              <Mic className="w-5 h-5" />
-            </div>
-
-            <h3 className="text-xl sm:text-[22px] font-semibold text-neutral-900 tracking-tight mb-3">
-              Talk with an AI Tutor
-            </h3>
-
-            <p className="text-neutral-600 text-sm leading-relaxed mb-6">
-              Talk to an AI tutor to simplify ideas and receive guidance on the content.
-            </p>
-          </div>
-
-          <div className="bg-white rounded-2xl p-3 border border-neutral-200/90 shadow-2xs flex items-center gap-3">
-            <div className="w-7 h-7 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600">
-              <Mic className="w-3.5 h-3.5" />
-            </div>
-            <div className="text-xs">
-              <div className="font-medium text-neutral-800">Voice Assistant Ready</div>
-              <div className="text-neutral-400 text-[11px]">&quot;Explain utilitarianism simply&quot;</div>
-            </div>
-          </div>
-        </Link>
-
+          </Link>
+        ))}
       </div>
     </section>
   );
