@@ -3,7 +3,6 @@
 import React from "react";
 import Link from "next/link";
 import { Star, Smartphone } from "lucide-react";
-import { YCBadgeIcon } from "./Icons";
 
 interface HeroProps {
   onOpenDemo?: (title: string, subtitle: string) => void;
@@ -19,12 +18,6 @@ export function Hero({ onScrollToFeatures }: HeroProps) {
         aria-hidden="true"
       >
         <div className="w-full h-full bg-[radial-gradient(ellipse_at_top,_rgba(147,197,253,0.32)_0%,_rgba(191,219,254,0.18)_40%,_transparent_72%)] blur-2xl" />
-      </div>
-
-      {/* 1. Backed by Y Combinator Badge */}
-      <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 border border-neutral-200/90 text-neutral-800 text-[13px] font-medium mb-5 sm:mb-6 shadow-2xs backdrop-blur-xs hover:border-neutral-300 transition-colors">
-        <YCBadgeIcon className="w-4 h-4 rounded-[3px]" />
-        <span>Backed by <strong className="font-semibold text-neutral-900">Y Combinator</strong></span>
       </div>
 
       {/* 2. Main Headline */}
