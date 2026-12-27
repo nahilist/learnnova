@@ -1,8 +1,9 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { observeVideoInViewport } from "@/lib/observeVideo";
 import "./HeroProductPreview.css";
 
 const LANDING_PAGE_VIDEO =
@@ -24,9 +25,10 @@ export function HeroProductPreview() {
     if (!section || !frame || !video || !glow || !shadow) return;
 
     gsap.registerPlugin(ScrollTrigger);
+    ScrollTrigger.config({ ignoreMobileResize: true });
     const media = gsap.matchMedia();
 
-    media.add("(min-width: 768px)", () => {
+    media.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
       const timeline = gsap.timeline({
         defaults: { ease: "none" },
         scrollTrigger: {
@@ -77,50 +79,13 @@ export function HeroProductPreview() {
         );
     });
 
-    media.add("(max-width: 767px)", () => {
-      const timeline = gsap.timeline({
-        defaults: { ease: "none" },
-        scrollTrigger: {
-          trigger: section,
-          start: "top bottom",
-          end: "center 58%",
-          scrub: 0.3,
-          invalidateOnRefresh: true,
-        },
-      });
-
-      timeline
-        .fromTo(
-          frame,
-          {
-            y: 58,
-            scale: 0.84,
-            rotationX: 10,
-            borderRadius: "24px 24px 32px 32px",
-          },
-          {
-            y: -4,
-            scale: 1,
-            rotationX: 0,
-            borderRadius: "24px 24px 10px 10px",
-          },
-          0,
-        )
-        .fromTo(
-          video,
-          { scale: 0.98, yPercent: 2 },
-          { scale: 1.045, yPercent: 0 },
-          0,
-        )
-        .fromTo(
-          shadow,
-          { opacity: 0.34, scaleX: 0.58, y: 14 },
-          { opacity: 0.1, scaleX: 0.94, y: 0 },
-          0,
-        );
-    });
-
     return () => media.revert();
+  }, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    return observeVideoInViewport(video);
   }, []);
 
   return (

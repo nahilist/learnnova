@@ -55,6 +55,7 @@ export function UseCasesSection() {
                 alt={item.title}
                 className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500 ease-out"
                 loading="lazy"
+                decoding="async"
               />
             </div>
 

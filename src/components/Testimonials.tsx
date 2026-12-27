@@ -87,6 +87,7 @@ export function Testimonials() {
                   alt={item.author}
                   className="w-11 h-11 rounded-full object-cover border border-neutral-200/80 shadow-2xs shrink-0"
                   loading="lazy"
+                  decoding="async"
                 />
                 <div>
                   <h3 className="text-[14px] sm:text-[15px] font-semibold text-neutral-900 leading-snug">

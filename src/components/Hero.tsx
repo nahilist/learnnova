@@ -2,7 +2,6 @@
 
 import React from "react";
 import Link from "next/link";
-import { Star, Smartphone } from "lucide-react";
 
 interface HeroProps {
   onOpenDemo?: (title: string, subtitle: string) => void;
@@ -17,7 +16,7 @@ export function Hero({ onScrollToFeatures }: HeroProps) {
         className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 w-[980px] max-w-[95vw] h-[480px] -z-10 select-none overflow-hidden"
         aria-hidden="true"
       >
-        <div className="w-full h-full bg-[radial-gradient(ellipse_at_top,_rgba(147,197,253,0.32)_0%,_rgba(191,219,254,0.18)_40%,_transparent_72%)] blur-2xl" />
+        <div className="w-full h-full bg-[radial-gradient(ellipse_at_top,_rgba(147,197,253,0.32)_0%,_rgba(191,219,254,0.18)_40%,_transparent_72%)] md:blur-2xl" />
       </div>
 
       {/* 2. Main Headline */}
@@ -26,7 +25,7 @@ export function Hero({ onScrollToFeatures }: HeroProps) {
       </h1>
 
       {/* 3. Supporting Subtitle */}
-      <p className="text-base sm:text-lg md:text-[19px] text-neutral-500 font-normal leading-relaxed max-w-2xl mx-auto mb-7 sm:mb-8">
+      <p className="text-base sm:text-lg md:text-[19px] text-neutral-500 font-normal leading-relaxed max-w-4xl mx-auto mb-7 sm:mb-8">
         Turns your learning materials into notes, interactive chats, quizzes, and more
       </p>
 
@@ -47,50 +46,10 @@ export function Hero({ onScrollToFeatures }: HeroProps) {
         </Link>
       </div>
 
-      {/* 5. Social Proof / Community Rating */}
-      <div className="mt-8 flex flex-wrap items-center justify-center gap-3 text-xs sm:text-sm text-neutral-600">
-        <div className="flex -space-x-2">
-          <img
-            src="/avatars/mihir.webp"
-            alt="Learner"
-            className="w-7 h-7 rounded-full border-2 border-white object-cover"
-          />
-          <img
-            src="/avatars/g-shaw.webp"
-            alt="Learner"
-            className="w-7 h-7 rounded-full border-2 border-white object-cover"
-          />
-          <img
-            src="/avatars/nasim.webp"
-            alt="Learner"
-            className="w-7 h-7 rounded-full border-2 border-white object-cover"
-          />
-          <img
-            src="/avatars/kate.webp"
-            alt="Learner"
-            className="w-7 h-7 rounded-full border-2 border-white object-cover"
-          />
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <div className="flex text-amber-400">
-            {[...Array(5)].map((_, i) => (
-              <Star key={i} className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-            ))}
-          </div>
-          <span className="font-semibold text-neutral-900">Loved by 2,000,000+ learners</span>
-        </div>
-
-        <span className="hidden sm:inline text-neutral-300">•</span>
-
-        <Link
-          href="/app"
-          className="inline-flex items-center gap-1 text-neutral-500 hover:text-neutral-900 transition-colors font-medium cursor-pointer"
-        >
-          <Smartphone className="w-3.5 h-3.5" />
-          <span>Get the app</span>
-        </Link>
-      </div>
+      {/* 5. Minimal Note */}
+      <p className="mt-7 text-xs sm:text-sm text-neutral-500">
+        Free to start · PDFs, YouTube &amp; slides · No credit card required
+      </p>
     </section>
   );
 }

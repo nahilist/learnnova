@@ -37,15 +37,11 @@ export function Navbar(props?: NavbarProps) {
 
   return (
     <header
-      className={`sticky top-0 z-50 w-full transition-all duration-200 ${
+      className={`sticky top-0 z-50 w-full transition-colors duration-200 ${
         scrolled
-          ? "bg-white/70 backdrop-blur-2xl backdrop-saturate-180 border-b border-black/[0.06] shadow-[0_4px_30px_rgba(0,0,0,0.04)]"
-          : "bg-white/60 backdrop-blur-xl backdrop-saturate-150 border-b border-black/[0.04]"
+          ? "bg-white/95 md:bg-white/70 md:backdrop-blur-2xl md:backdrop-saturate-180 border-b border-black/[0.06] shadow-[0_4px_30px_rgba(0,0,0,0.04)]"
+          : "bg-white/95 md:bg-white/60 md:backdrop-blur-xl md:backdrop-saturate-150 border-b border-black/[0.04]"
       }`}
-      style={{
-        WebkitBackdropFilter: scrolled ? "blur(24px) saturate(180%)" : "blur(18px) saturate(150%)",
-        backdropFilter: scrolled ? "blur(24px) saturate(180%)" : "blur(18px) saturate(150%)",
-      }}
     >
       <div className="w-full max-w-[1440px] mx-auto px-6 sm:px-8 lg:px-12 h-18 sm:h-20 flex items-center justify-between">
         {/* Left: Logo & Navigation Links */}
