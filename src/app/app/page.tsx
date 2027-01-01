@@ -37,7 +37,7 @@ import {
   Copy,
   FileText,
 } from "lucide-react";
-import { YouLearnLogo } from "@/components/Icons";
+import { LearnNovaLogo } from "@/components/Icons";
 import { authClient } from "@/lib/auth/client";
 import {
   fetchUserWorkspace,
@@ -1405,9 +1405,9 @@ export default function AppWorkspacePage() {
             <button
               onClick={() => setActiveTab("dashboard")}
               className="hover:opacity-85 transition-opacity text-left cursor-pointer flex items-center"
-              title="YouLearn Dashboard"
+              title="LearnNova Dashboard"
             >
-              <YouLearnLogo className="h-7" />
+              <LearnNovaLogo className="h-7" />
             </button>
             <button
               onClick={() => setSidebarOpen(false)}
@@ -1610,7 +1610,7 @@ export default function AppWorkspacePage() {
               <div className="pb-2 mb-2 border-b border-neutral-100">
                 <p className="font-semibold text-neutral-900 truncate">{displayName}</p>
                 <p className="text-[11px] text-neutral-400 truncate">
-                  {user?.email || "himanshu@youlearn.ai"}
+                  {user?.email || "himanshu@learnnova.ai"}
                 </p>
               </div>
               <div className="space-y-1 mb-2.5 text-neutral-600 text-[11px]">
@@ -2053,7 +2053,7 @@ export default function AppWorkspacePage() {
                 <div className="flex items-center gap-2">
                   <Link
                     href={`/content/${selectedDoc.id}`}
-                    title="Open Dedicated YouLearn Study Suite"
+                    title="Open Dedicated LearnNova Study Suite"
                     className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-neutral-700 hover:text-black hover:bg-neutral-100 border border-neutral-200/80 transition-colors"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-blue-500" />
@@ -3073,7 +3073,7 @@ export default function AppWorkspacePage() {
 
             <h3 className="text-xl font-bold text-neutral-900 mb-2">Help &amp; Tools</h3>
             <p className="text-xs text-neutral-500 mb-5">
-              Welcome to YouLearn! Here is how to make the most of your AI study companion.
+              Welcome to LearnNova! Here is how to make the most of your AI study companion.
             </p>
 
             <div className="space-y-3.5 text-xs text-neutral-700">

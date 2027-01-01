@@ -24,7 +24,7 @@ export default function PricingPage() {
   const handleSelectPlan = (planName: string) => {
     setModalState({
       isOpen: true,
-      title: `Join the YouLearn ${planName} Priority List`,
+      title: `Join the LearnNova ${planName} Priority List`,
       subtitle:
         "Pro & Team subscriptions are currently expanding to new cohorts. Free accounts receive 20 AI questions/day and 3 daily uploads at no charge.",
     });
@@ -48,7 +48,7 @@ export default function PricingPage() {
       a: "We support all major credit and debit cards (Visa, Mastercard, American Express), Apple Pay, Google Pay, and PayPal through our secure payment processor.",
     },
     {
-      q: "Can I cancel my YouLearn plan at any time?",
+      q: "Can I cancel my LearnNova plan at any time?",
       a: "Yes, you can easily cancel your subscription anytime directly from your account settings. You will retain full access until the end of your current billing period.",
     },
     {
@@ -57,7 +57,7 @@ export default function PricingPage() {
     },
     {
       q: "What is your refund policy?",
-      a: "We offer a 7-day money-back guarantee. If you are not completely satisfied with YouLearn Pro within your first 7 days, reach out to support for a prompt full refund.",
+      a: "We offer a 7-day money-back guarantee. If you are not completely satisfied with LearnNova Pro within your first 7 days, reach out to support for a prompt full refund.",
     },
   ];
 
@@ -184,7 +184,7 @@ export default function PricingPage() {
             <div>
               <div className="flex items-center justify-between mb-4 pt-1">
                 <span className="text-base font-semibold text-white">
-                  YouLearn Pro
+                  LearnNova Pro
                 </span>
                 <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                   {billingCycle === "yearly" ? "Billed Yearly" : "Billed Monthly"}

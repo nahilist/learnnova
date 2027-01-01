@@ -84,18 +84,18 @@ const FAQS = [
     a: "Our summaries are grounded directly in the spoken transcript and closed captions of the video. The AI cites exact timestamps so you can verify any fact, formula, or claim in seconds."
   },
   {
-    q: "Can I use YouLearn to summarize other content?",
+    q: "Can I use LearnNova to summarize other content?",
     a: "Yes! In addition to YouTube videos, you can upload PDFs, research papers, PowerPoint slides, audio recordings, and textbook chapters into your AI workspace."
   },
   {
-    q: "Does YouLearn support different languages?",
+    q: "Does LearnNova support different languages?",
     a: "Yes. Our AI engine supports videos and transcripts in over 50 languages, including Spanish, French, German, Japanese, Mandarin, Hindi, and Arabic."
   }
 ];
 
 export default function YouTubeSummarizerPage() {
   const router = useRouter();
-  const [inputUrl, setInputUrl] = useState(PRESET_VIDEOS[0].url);
+  const [inputUrl, setInputUrl] = useState("");
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -144,7 +144,7 @@ export default function YouTubeSummarizerPage() {
           </h1>
 
           <p className="text-base sm:text-lg md:text-[18px] text-[#71717a] font-normal leading-relaxed max-w-2xl mx-auto mb-8 sm:mb-9">
-            Get YouTube transcript and use AI to summarize YouTube videos for free with YouLearn&apos;s YouTube summary tool.
+            Get YouTube transcript and use AI to summarize YouTube videos for free with LearnNova&apos;s YouTube summary tool.
           </p>
 
           {/* URL Input Form matching screenshot */}
@@ -234,7 +234,7 @@ export default function YouTubeSummarizerPage() {
               Save Time and Learn More Effortlessly
             </h2>
             <p className="text-[15px] sm:text-[16px] text-[#71717a] font-normal mb-7 max-w-xl mx-auto">
-              Summarize YouTube videos with YouLearn AI.
+              Summarize YouTube videos with LearnNova AI.
             </p>
             <div className="flex justify-center">
               <button
@@ -284,7 +284,7 @@ export default function YouTubeSummarizerPage() {
                 For Researchers
               </h3>
               <p className="text-[14px] sm:text-[15px] text-[#71717a] leading-relaxed font-normal">
-                Use YouLearn AI&apos;s summary tool to explore and understand long, complex topics from YouTube videos.
+                Use LearnNova AI&apos;s summary tool to explore and understand long, complex topics from YouTube videos.
               </p>
             </div>
 
@@ -321,7 +321,7 @@ export default function YouTubeSummarizerPage() {
                   ))}
                 </div>
                 <p className="text-sm sm:text-[14.5px] text-[#111111] leading-relaxed font-normal">
-                  &ldquo;YouLearn AI&apos;s ChatGPT-based summarizer has completely transformed my lesson planning. I can quickly extract core ideas from educational videos, giving me more time to focus on teaching my students.&rdquo;
+                  &ldquo;LearnNova AI&apos;s ChatGPT-based summarizer has completely transformed my lesson planning. I can quickly extract core ideas from educational videos, giving me more time to focus on teaching my students.&rdquo;
                 </p>
               </div>
               <div>
@@ -339,7 +339,7 @@ export default function YouTubeSummarizerPage() {
                   ))}
                 </div>
                 <p className="text-sm sm:text-[14.5px] text-[#111111] leading-relaxed font-normal">
-                  &ldquo;As a startup founder, time is my most valuable asset. YouLearn AI&apos;s efficient YouTube transcript summaries help me stay ahead of market trends without hours of watching videos.&rdquo;
+                  &ldquo;As a startup founder, time is my most valuable asset. LearnNova AI&apos;s efficient YouTube transcript summaries help me stay ahead of market trends without hours of watching videos.&rdquo;
                 </p>
               </div>
               <div>
@@ -357,7 +357,7 @@ export default function YouTubeSummarizerPage() {
                   ))}
                 </div>
                 <p className="text-sm sm:text-[14.5px] text-[#111111] leading-relaxed font-normal">
-                  &ldquo;I rely on YouLearn AI to turn technical lectures and conference webinars into concise notes. The AI-generated summaries pinpoint experimental methods and cited publications, saving me precious time.&rdquo;
+                  &ldquo;I rely on LearnNova AI to turn technical lectures and conference webinars into concise notes. The AI-generated summaries pinpoint experimental methods and cited publications, saving me precious time.&rdquo;
                 </p>
               </div>
               <div>

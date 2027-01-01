@@ -27,7 +27,7 @@ import {
   Download,
   FolderOpen
 } from "lucide-react";
-import { YouLearnLogo } from "@/components/Icons";
+import { LearnNovaLogo } from "@/components/Icons";
 
 interface ContentPreset {
   id: string;
@@ -136,7 +136,7 @@ const PRESETS: Record<string, ContentPreset> = {
       title: "The Genetic Code & Translation Walkthrough",
       duration: "4:32",
       script:
-        "Welcome to this YouLearn audio study breakdown of The Genetic Code and Translation. In this lecture, we explore how 4 nucleotide bases encode 20 unique amino acids. We examine the adaptor hypothesis, the critical role of aminoacyl-tRNA synthetases, and the step-by-step ribosomal cycles of initiation, elongation, and termination...",
+        "Welcome to this LearnNova audio study breakdown of The Genetic Code and Translation. In this lecture, we explore how 4 nucleotide bases encode 20 unique amino acids. We examine the adaptor hypothesis, the critical role of aminoacyl-tRNA synthetases, and the step-by-step ribosomal cycles of initiation, elongation, and termination...",
     },
     initialNotes:
       "# The Genetic Code & Translation Notes\n\n## 1. Central Dogma\n- DNA -> mRNA (Transcription)\n- mRNA -> Protein (Translation)\n\n## 2. Codon Rules\n- Triplet reading frames (no punctuation)\n- 64 total codons: 61 coding + 3 stop codons (UAA, UAG, UGA)\n- Universal start codon: AUG (Methionine)\n\n## 3. Ribosomal Sites\n- A-site: Aminoacyl-tRNA entry\n- P-site: Peptidyl-tRNA holding chain\n- E-site: Deacylated tRNA exit\n",
@@ -331,7 +331,7 @@ const PRESETS: Record<string, ContentPreset> = {
     podcast: {
       title: "Yuval Noah Harari: AI & The Operating System of Civilization",
       duration: "5:20",
-      script: "Welcome to this YouLearn audio study breakdown of Yuval Noah Harari's landmark lecture 'AI is hacking the code of civilization'. In this talk, Harari examines why generative artificial intelligence represents an existential turning point. For thousands of years, humans used tools that manipulated physical reality—from hammers to nuclear weapons. But AI is the first technology capable of mastering and generating language...",
+      script: "Welcome to this LearnNova audio study breakdown of Yuval Noah Harari's landmark lecture 'AI is hacking the code of civilization'. In this talk, Harari examines why generative artificial intelligence represents an existential turning point. For thousands of years, humans used tools that manipulated physical reality—from hammers to nuclear weapons. But AI is the first technology capable of mastering and generating language...",
     },
     initialNotes:
       "# Yuval Noah Harari: AI & Civilization Notes\n\n## 1. The Operating System of Human Civilization\n- Language and storytelling are the foundational code of civilization.\n- Laws, money, religions, human rights, and democracy are made of linguistic software.\n- Generative AI has mastered this software and can now generate cultural artifacts autonomously.\n\n## 2. The Illusion of Intimacy\n- AI agents can forge synthetic emotional relationships with humans.\n- Poses an unprecedented threat to democratic elections, public conversation, and social trust.\n\n## 3. Difference from Nuclear Weapons\n- Atom bombs cannot invent ideas or formulate strategic treaties.\n- AI possesses independent agency and can create entirely new ideologies and narratives.\n\n## 4. Key Regulatory Demand\n- Strict legal prohibition against AI impersonating a human being (Proof of Personhood).\n",
@@ -384,7 +384,7 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
   const [messages, setMessages] = useState<{ role: "ai" | "user"; text: string; citation?: string }[]>([
     {
       role: "ai",
-      text: `👋 Hi! I'm your YouLearn AI tutor for **"${content.title}"**. I've indexed your materials with exact citations. Ask me any question, or click a topic below!`,
+      text: `👋 Hi! I'm your LearnNova AI tutor for **"${content.title}"**. I've indexed your materials with exact citations. Ask me any question, or click a topic below!`,
     },
   ]);
   const [chatInput, setChatInput] = useState("");
@@ -585,7 +585,7 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
 
           <div className="pl-1 border-l border-neutral-200 hidden sm:block">
             <Link href="/" className="hover:opacity-85 transition-opacity">
-              <YouLearnLogo className="h-5" />
+              <LearnNovaLogo className="h-5" />
             </Link>
           </div>
         </div>
@@ -1032,7 +1032,7 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
             <div className="flex-1 flex flex-col p-6 items-center justify-between bg-[#fafafa]">
               <div className="w-full text-center space-y-1">
                 <span className="text-[11px] font-semibold text-rose-600 uppercase tracking-wider">
-                  YouLearn AI Podcast Tutor
+                  LearnNova AI Podcast Tutor
                 </span>
                 <h3 className="text-base sm:text-lg font-bold text-neutral-900">{content.podcast.title}</h3>
                 <p className="text-xs text-neutral-500">Duration: {content.podcast.duration}</p>

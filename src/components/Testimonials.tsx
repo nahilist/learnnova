@@ -14,7 +14,7 @@ export function Testimonials() {
     },
     {
       quote:
-        "I definitely plan to experiment with YouLearn in my online course this summer to offer students an additional method of engagement with more complex topics.",
+        "I definitely plan to experiment with LearnNova in my online course this summer to offer students an additional method of engagement with more complex topics.",
       author: "G. Shaw Jr.",
       role: "Assistant Professor, UNC",
       avatar: "/avatars/g-shaw.webp",
@@ -28,21 +28,21 @@ export function Testimonials() {
     },
     {
       quote:
-        "Youlearn.ai is awesome , just used it to learn from a biotech roundtable discussion! Pinpoints methods and findings in seconds.",
+        "LearnNova.ai is awesome , just used it to learn from a biotech roundtable discussion! Pinpoints methods and findings in seconds.",
       author: "Rohan Robinson",
       role: "Software Engineer, Independent",
       avatar: "/avatars/rohan.webp",
     },
     {
       quote:
-        'This YouLearn site, with features like "Chat with PDF," has become an integral part of our daily workflow. It’s streamlined our process of understanding videos and PDFs.',
+        'This LearnNova site, with features like "Chat with PDF," has become an integral part of our daily workflow. It’s streamlined our process of understanding videos and PDFs.',
       author: "Jason Patel",
       role: "Writer",
       avatar: "/avatars/jason.webp",
     },
     {
       quote:
-        "I use YouLearn on a daily basis now. It's streamlined my processes and improved how I learn materials.",
+        "I use LearnNova on a daily basis now. It's streamlined my processes and improved how I learn materials.",
       author: "Kate Doe",
       role: "Content Manager",
       avatar: "/avatars/kate.webp",

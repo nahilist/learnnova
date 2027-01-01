@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ChevronDown, Menu, X } from "lucide-react";
-import { YouLearnLogo } from "./Icons";
+import { LearnNovaLogo } from "./Icons";
 
 interface NavbarProps {
   onOpenDemo?: (title: string, subtitle: string) => void;
@@ -47,7 +47,7 @@ export function Navbar(props?: NavbarProps) {
         {/* Left: Logo & Navigation Links */}
         <div className="flex items-center gap-8 lg:gap-11">
           <Link href="/" className="shrink-0 transition-opacity hover:opacity-85">
-            <YouLearnLogo />
+            <LearnNovaLogo />
           </Link>
 
           {/* Desktop Navigation Links */}
