@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState, useRef } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
@@ -35,8 +36,20 @@ import {
   Trash2,
   Copy,
   FileText,
+  MessageSquare,
+  ThumbsUp,
+  BookOpen,
+  Smartphone,
+  ChevronsLeft,
+  ChevronsRight,
+  QrCode,
+  Headphones,
+  Layers,
+  ChevronLeft,
+  SlidersHorizontal,
+  Filter,
 } from "lucide-react";
-import { LearnNovaLogo } from "@/components/Icons";
+import { LearnNovaLogo, AppleIcon, GooglePlayIcon } from "@/components/Icons";
 import { authClient } from "@/lib/auth/client";
 import {
   fetchUserWorkspace,
@@ -193,6 +206,17 @@ ${paragraphs.slice(1).map((p, i) => `### Section 2.${i + 1}: Detailed Breakdown\
 `;
 }
 
+function getYouTubeId(url?: string): string | null {
+  if (!url) return null;
+  const match = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return match ? match[1] : null;
+}
+
+function cleanPreviewExcerpt(text?: string): string {
+  if (!text) return "";
+  return text.replace(/[#*_`>[\]()]/g, "").replace(/\s+/g, " ").trim();
+}
+
 export default function AppWorkspacePage() {
   const router = useRouter();
   const { data: session } = authClient.useSession();
@@ -211,13 +235,24 @@ export default function AppWorkspacePage() {
   // YouLearn Dashboard UI States
   const [learnPrompt, setLearnPrompt] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [sortDropdownOpen, setSortDropdownOpen] = useState(false);
   const [selectedSort, setSelectedSort] = useState<"Newest" | "Oldest" | "A-Z">("Newest");
-  const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [helpToolModal, setHelpToolModal] = useState<
+    null | "feedback" | "guide" | "mobile" | "extension" | "whats-new"
+  >(null);
+  const [appWaitlistStatus, setAppWaitlistStatus] = useState<"idle" | "saving" | "saved">("idle");
+  const [feedbackText, setFeedbackText] = useState("");
+  const [feedbackStatus, setFeedbackStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [activeMenuDocId, setActiveMenuDocId] = useState<string | null>(null);
   const [expandedRecents, setExpandedRecents] = useState(false);
+  const [recentTypeFilter, setRecentTypeFilter] = useState<
+    "All" | "Documents" | "YouTube" | "Notes" | "Audio"
+  >("All");
+  const [recentFilterDropdownOpen, setRecentFilterDropdownOpen] = useState(false);
+  const [viewAllRecents, setViewAllRecents] = useState(false);
   const learnInputRef = useRef<HTMLInputElement>(null);
 
   // Usage Quotas & Profile Streak State
@@ -1373,20 +1408,32 @@ export default function AppWorkspacePage() {
       ? [...recentDocs]
       : recentDocs.filter((doc) => doc.space === selectedSpaceFilter);
 
+  const dashboardRecents = orderedRecents.filter((doc) => {
+    if (recentTypeFilter === "Documents") return doc.type === "pdf";
+    if (recentTypeFilter === "YouTube") return doc.type === "youtube";
+    if (recentTypeFilter === "Notes") return doc.type === "text" || doc.type === "notes";
+    if (recentTypeFilter === "Audio") return doc.type === "recording";
+    return true;
+  });
+  const visibleDashboardRecents = viewAllRecents
+    ? dashboardRecents
+    : dashboardRecents.slice(0, 6);
+
   return (
     <div className="h-dvh w-full bg-white flex overflow-hidden font-sans text-neutral-900 selection:bg-neutral-200">
       {/* ========================================================= */}
       {/* 1. LEFT SIDEBAR (100% MATCHING SCREENSHOT)                */}
       {/* ========================================================= */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#fafafa] border-r border-[#ededed] flex flex-col justify-between p-4 transition-transform duration-200 ease-in-out md:static md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#fafafa] border-r border-[#ededed] flex flex-col justify-between transition-transform duration-200 ease-in-out ${
+          sidebarCollapsed ? "md:hidden" : "md:static md:translate-x-0"
+        } ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {/* Top Scrollable Navigation */}
-        <div className="flex flex-col flex-1 overflow-y-auto pr-1">
-          {/* Logo & Mobile Close */}
-          <div className="flex items-center justify-between px-1 pt-1 pb-3">
+        {/* Fixed Top Header: Logo + Collapse + Add Content + Search + History */}
+        <div className="px-4 pt-4 pb-3 border-b border-[#ededed] shrink-0">
+          <div className="flex items-center justify-between px-1 pb-3">
             <button
               onClick={() => setActiveTab("dashboard")}
               className="hover:opacity-85 transition-opacity text-left cursor-pointer flex items-center"
@@ -1395,47 +1442,65 @@ export default function AppWorkspacePage() {
               <LearnNovaLogo className="h-7" />
             </button>
             <button
+              type="button"
+              onClick={() => setSidebarCollapsed(true)}
+              className="hidden md:inline-flex p-1.5 rounded-lg text-neutral-400 hover:text-neutral-800 hover:bg-[#efefef] transition-colors cursor-pointer"
+              title="Collapse sidebar"
+              aria-label="Collapse sidebar"
+            >
+              <ChevronsLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
               onClick={() => setSidebarOpen(false)}
-              className="md:hidden p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700"
+              className="md:hidden p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 cursor-pointer"
+              aria-label="Close sidebar"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          {/* "+ Add content" Button */}
-          <div className="mt-2">
-            <button
-              onClick={() => {
-                setUploadType("file");
-                setUploadModalOpen(true);
-              }}
-              className="w-full py-2 px-3.5 rounded-full bg-[#f3f4f6] hover:bg-[#e7e8eb] text-sm font-medium text-neutral-800 flex items-center justify-start gap-2.5 transition-colors cursor-pointer select-none"
-            >
-              <Plus className="w-4 h-4 text-neutral-800 stroke-[2.2]" />
-              <span>Add content</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setUploadType("file");
+              setUploadModalOpen(true);
+            }}
+            className="w-full py-2.5 px-4 rounded-full bg-[#f0f0f0] hover:bg-[#e6e6e6] text-[13.5px] font-medium text-neutral-900 flex items-center justify-start gap-2.5 transition-colors cursor-pointer select-none"
+          >
+            <Plus className="w-4 h-4 text-neutral-800 stroke-[2]" />
+            <span>Add content</span>
+          </button>
 
-          {/* Search & History Nav Links */}
-          <div className="mt-4 space-y-0.5">
+          <div className="mt-3 space-y-0.5">
             <button
+              type="button"
               onClick={() => {
                 setActiveTab("dashboard");
+                setSidebarOpen(false);
                 setTimeout(() => learnInputRef.current?.focus(), 100);
               }}
-              className="w-full flex items-center gap-3 px-3 py-1.5 rounded-xl text-xs sm:text-sm text-neutral-600 hover:text-neutral-900 hover:bg-[#f0f0f0] transition-colors cursor-pointer text-left"
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13.5px] font-medium text-neutral-700 hover:text-neutral-950 hover:bg-[#f0f0f0] transition-colors cursor-pointer text-left"
             >
               <Search className="w-4 h-4 text-neutral-500" strokeWidth={1.8} />
               <span>Search</span>
             </button>
             <button
-              onClick={() => setHistoryModalOpen(true)}
-              className="w-full flex items-center gap-3 px-3 py-1.5 rounded-xl text-xs sm:text-sm text-neutral-600 hover:text-neutral-900 hover:bg-[#f0f0f0] transition-colors cursor-pointer text-left"
+              type="button"
+              onClick={() => {
+                setHistoryModalOpen(true);
+                setSidebarOpen(false);
+              }}
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13.5px] font-medium text-neutral-700 hover:text-neutral-950 hover:bg-[#f0f0f0] transition-colors cursor-pointer text-left"
             >
               <Clock className="w-4 h-4 text-neutral-500" strokeWidth={1.8} />
               <span>History</span>
             </button>
           </div>
+        </div>
+
+        {/* Scrollable Middle Navigation */}
+        <div className="flex flex-col flex-1 overflow-y-auto px-4 py-3">
 
           {/* Recents Section with Three-Dot Menu */}
           <div className="mt-5">
@@ -1588,16 +1653,102 @@ export default function AppWorkspacePage() {
               <ChevronRight className="w-3.5 h-3.5 text-neutral-400" />
             </button>
           </div>
+
+          {/* Help & Tools Menu */}
+          <div className="mt-5 pt-3 border-t border-[#ededed]">
+            <span className="text-[11px] font-medium text-neutral-400 px-3 mb-1 block">
+              Help &amp; Tools
+            </span>
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedbackStatus("idle");
+                  setHelpToolModal("feedback");
+                  setSidebarOpen(false);
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13.5px] font-medium text-neutral-700 hover:text-neutral-950 hover:bg-[#f0f0f0] transition-colors cursor-pointer text-left"
+              >
+                <ThumbsUp className="w-4 h-4 text-neutral-500 shrink-0" strokeWidth={1.8} />
+                <span>Feedback</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setHelpToolModal("guide");
+                  setSidebarOpen(false);
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13.5px] font-medium text-neutral-700 hover:text-neutral-950 hover:bg-[#f0f0f0] transition-colors cursor-pointer text-left"
+              >
+                <BookOpen className="w-4 h-4 text-neutral-500 shrink-0" strokeWidth={1.8} />
+                <span>Quick Guide</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAppWaitlistStatus("idle");
+                  setHelpToolModal("mobile");
+                  setSidebarOpen(false);
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13.5px] font-medium text-neutral-700 hover:text-neutral-950 hover:bg-[#f0f0f0] transition-colors cursor-pointer text-left"
+              >
+                <Smartphone className="w-4 h-4 text-neutral-500 shrink-0" strokeWidth={1.8} />
+                <span>Mobile App (New)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setHelpToolModal("extension");
+                  setSidebarOpen(false);
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13.5px] font-medium text-neutral-700 hover:text-neutral-950 hover:bg-[#f0f0f0] transition-colors cursor-pointer text-left"
+              >
+                <svg className="w-4 h-4 text-neutral-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9.5" />
+                  <circle cx="12" cy="12" r="3.8" />
+                  <path d="M12 8.2h8.8" />
+                  <path d="M8.7 13.9 4.3 6.3" />
+                  <path d="M15.3 13.9 10.9 21.4" />
+                </svg>
+                <span>Chrome Extension</span>
+              </button>
+
+              <a
+                href="https://discord.gg/jJbfJvsQGw"
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => setSidebarOpen(false)}
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13.5px] font-medium text-neutral-700 hover:text-neutral-950 hover:bg-[#f0f0f0] transition-colors cursor-pointer text-left"
+              >
+                <svg className="w-4 h-4 text-neutral-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M9 17c-2.5 0-4.2-1.1-5.2-2.1-.6-3.7.2-7.4 1.8-9.8 1.5-.8 3.2-1.2 4.8-1.3l.6 1.2c.7-.1 1.3-.1 2 0l.6-1.2c1.6.1 3.3.5 4.8 1.3 1.6 2.4 2.4 6.1 1.8 9.8-1 1-2.7 2.1-5.2 2.1l-.8-1.2c-.8.2-1.6.3-2.2.3s-1.4-.1-2.2-.3L9 17Z" />
+                  <circle cx="9.2" cy="11.8" r="1" fill="currentColor" stroke="none" />
+                  <circle cx="14.8" cy="11.8" r="1" fill="currentColor" stroke="none" />
+                </svg>
+                <span>Discord Server</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAppWaitlistStatus("idle");
+                  setHelpToolModal("whats-new");
+                  setSidebarOpen(false);
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13.5px] font-medium text-neutral-700 hover:text-neutral-950 hover:bg-[#f0f0f0] transition-colors cursor-pointer text-left"
+              >
+                <Sparkles className="w-4 h-4 text-neutral-500 shrink-0" strokeWidth={1.8} />
+                <span>New Features</span>
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* Bottom Section: Help & Tools + Free Plan Pill + Profile Box */}
-        <div className="pt-2 relative">
-          <button
-            onClick={() => setHelpModalOpen(true)}
-            className="w-full text-left text-xs text-neutral-500 hover:text-neutral-800 px-3 py-1.5 mb-2 block cursor-pointer transition-colors"
-          >
-            Help &amp; Tools
-          </button>
+        {/* Bottom Section: Plan Pill + Profile Box */}
+        <div className="px-4 pt-2 pb-4 relative shrink-0">
 
           {/* User Menu Popover */}
           {userMenuOpen && (
@@ -1733,15 +1884,32 @@ export default function AppWorkspacePage() {
         {/* --------------------------------------------------------- */}
         {activeTab === "dashboard" && (
           <div className="flex-1 overflow-y-auto flex flex-col">
-            {/* Top Bar: Mobile Burger Menu + Streak Pill + Upgrade Button */}
-            <div className="px-6 pt-5 pb-2 flex items-center justify-between md:justify-end gap-3 sticky top-0 bg-white/95 backdrop-blur-xs z-20">
-              <button
-                onClick={() => setSidebarOpen(true)}
-                className="md:hidden p-1.5 rounded-lg border border-neutral-200 text-neutral-700 hover:bg-neutral-50 cursor-pointer"
-                title="Toggle menu"
-              >
-                <Menu className="w-4 h-4" />
-              </button>
+            {/* Top Bar: Mobile Burger Menu + Desktop Expand + Streak Pill + Upgrade Button */}
+            <div
+              className={`px-6 pt-5 pb-2 flex items-center justify-between ${
+                sidebarCollapsed ? "md:justify-between" : "md:justify-end"
+              } gap-3 sticky top-0 bg-white/95 backdrop-blur-xs z-20`}
+            >
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setSidebarOpen(true)}
+                  className="md:hidden p-1.5 rounded-lg border border-neutral-200 text-neutral-700 hover:bg-neutral-50 cursor-pointer"
+                  title="Toggle menu"
+                >
+                  <Menu className="w-4 h-4" />
+                </button>
+                {sidebarCollapsed && (
+                  <button
+                    type="button"
+                    onClick={() => setSidebarCollapsed(false)}
+                    className="hidden md:inline-flex p-1.5 rounded-lg border border-neutral-200 text-neutral-600 hover:text-neutral-950 hover:bg-neutral-50 cursor-pointer"
+                    title="Expand sidebar"
+                    aria-label="Expand sidebar"
+                  >
+                    <ChevronsRight className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
 
               <div className="flex items-center gap-3">
                 {/* Streak Badge */}
@@ -1999,6 +2167,195 @@ export default function AppWorkspacePage() {
                 })}
               </div>
             </div>
+
+            {/* Recents Section (All Uploaded & Studied Work) */}
+            <div className="max-w-[880px] mx-auto w-full px-6 mb-16">
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-base font-semibold text-neutral-900">Recents</h2>
+
+                  {/* Type Filter Dropdown */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setRecentFilterDropdownOpen((prev) => !prev)}
+                      className="flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-neutral-900 transition-colors cursor-pointer py-1 px-2 rounded-lg hover:bg-neutral-100"
+                    >
+                      <span>{recentTypeFilter}</span>
+                      <ChevronDown className="w-3 h-3 text-neutral-400" />
+                    </button>
+
+                    {recentFilterDropdownOpen && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-10"
+                          onClick={() => setRecentFilterDropdownOpen(false)}
+                        />
+                        <div className="absolute left-0 top-full mt-1 bg-white border border-neutral-200 rounded-xl shadow-lg py-1 w-32 z-20 text-xs">
+                          {(["All", "Documents", "YouTube", "Notes", "Audio"] as const).map(
+                            (filterOpt) => (
+                              <button
+                                key={filterOpt}
+                                type="button"
+                                onClick={() => {
+                                  setRecentTypeFilter(filterOpt);
+                                  setRecentFilterDropdownOpen(false);
+                                }}
+                                className={`w-full text-left px-3 py-1.5 hover:bg-neutral-100 cursor-pointer ${
+                                  recentTypeFilter === filterOpt
+                                    ? "font-semibold text-neutral-900"
+                                    : "text-neutral-600"
+                                }`}
+                              >
+                                {filterOpt}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {(recentDocs.length > 0 || selectedSpaceFilter !== "all" || recentTypeFilter !== "All") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (recentTypeFilter !== "All" || selectedSpaceFilter !== "all") {
+                        setRecentTypeFilter("All");
+                        setSelectedSpaceFilter("all");
+                        setViewAllRecents(true);
+                      } else {
+                        setViewAllRecents((prev) => !prev);
+                      }
+                    }}
+                    className="text-xs font-medium text-neutral-600 hover:text-neutral-950 transition-colors cursor-pointer"
+                  >
+                    {viewAllRecents && dashboardRecents.length > 6
+                      ? "Show less"
+                      : `View all (${recentDocs.length})`}
+                  </button>
+                )}
+              </div>
+
+              {visibleDashboardRecents.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-neutral-200 bg-neutral-50/60 py-10 px-6 text-center">
+                  <p className="text-xs sm:text-sm text-neutral-500">
+                    {recentDocs.length === 0
+                      ? "No study work yet. Upload a PDF, YouTube video, note, or recording above."
+                      : `No items match "${recentTypeFilter}".`}
+                  </p>
+                  {recentDocs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecentTypeFilter("All");
+                        setSelectedSpaceFilter("all");
+                      }}
+                      className="mt-3 text-xs font-semibold text-neutral-900 hover:underline cursor-pointer"
+                    >
+                      Show all work
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {visibleDashboardRecents.map((doc) => {
+                    const ytId = doc.type === "youtube" ? getYouTubeId(doc.fileUrl) : null;
+                    const excerpt = cleanPreviewExcerpt(doc.summaryText);
+                    return (
+                      <div
+                        key={doc.id}
+                        onClick={() => handleOpenDoc(doc)}
+                        className="group relative rounded-2xl border border-neutral-200/90 overflow-hidden bg-white hover:shadow-sm hover:border-neutral-300 transition-all cursor-pointer flex flex-col text-left select-none"
+                      >
+                        {/* Quick delete action on hover */}
+                        <button
+                          type="button"
+                          aria-label={`Delete ${doc.title}`}
+                          title="Delete item"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteDoc(doc.id);
+                          }}
+                          className="absolute top-2.5 right-2.5 z-10 p-1.5 rounded-full bg-white/90 border border-neutral-200/80 text-neutral-500 hover:text-red-600 hover:bg-white opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer shadow-2xs"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+
+                        {/* Top Preview Thumbnail */}
+                        {doc.type === "youtube" ? (
+                          <div className="h-32 sm:h-36 bg-neutral-900 relative overflow-hidden border-b border-neutral-100">
+                            {ytId ? (
+                              <img
+                                src={`https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`}
+                                alt={doc.title}
+                                loading="lazy"
+                                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center bg-neutral-800 text-neutral-300">
+                                <Play className="w-8 h-8" />
+                              </div>
+                            )}
+                            {doc.pagesOrDuration && (
+                              <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-medium">
+                                {doc.pagesOrDuration}
+                              </span>
+                            )}
+                          </div>
+                        ) : doc.type === "pdf" ? (
+                          <div className="h-32 sm:h-36 bg-[#f6f6f7] relative overflow-hidden px-4 pt-3.5 border-b border-neutral-100">
+                            <div className="h-full w-full bg-white rounded-t-lg border border-b-0 border-neutral-200/80 shadow-[0_1px_4px_rgba(0,0,0,0.04)] p-3 overflow-hidden">
+                              <p className="text-[10.5px] font-semibold text-neutral-800 line-clamp-1 mb-1">
+                                {doc.title}
+                              </p>
+                              <p className="text-[9.5px] leading-[1.45] text-neutral-400 line-clamp-5">
+                                {excerpt || "Study document ready with summary, notes, flashcards, and quiz."}
+                              </p>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="h-32 sm:h-36 bg-[#fafafa] relative overflow-hidden flex items-center justify-center border-b border-neutral-100 px-5">
+                            {doc.type === "recording" ? (
+                              <div className="w-11 h-11 rounded-full bg-white border border-neutral-200/90 flex items-center justify-center text-neutral-700 shadow-2xs">
+                                <Mic className="w-5 h-5" />
+                              </div>
+                            ) : (
+                              <div className="w-12 h-12 rounded-2xl bg-white border border-neutral-200/90 flex items-center justify-center text-neutral-800 shadow-2xs">
+                                <MessageSquare className="w-5 h-5 stroke-[1.8]" />
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Bottom Card Info */}
+                        <div className="p-3.5 bg-white flex items-start gap-2.5">
+                          {doc.type === "youtube" ? (
+                            <Play className="w-3.5 h-3.5 text-neutral-400 shrink-0 mt-0.5" />
+                          ) : doc.type === "recording" ? (
+                            <Mic className="w-3.5 h-3.5 text-neutral-400 shrink-0 mt-0.5" />
+                          ) : doc.type === "pdf" ? (
+                            <FileText className="w-3.5 h-3.5 text-neutral-400 shrink-0 mt-0.5" />
+                          ) : (
+                            <MessageSquare className="w-3.5 h-3.5 text-neutral-400 shrink-0 mt-0.5" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[13px] font-semibold text-neutral-900 truncate">
+                              {doc.title}
+                            </p>
+                            <p className="text-[11px] text-neutral-400 truncate mt-0.5">
+                              {doc.date}
+                              {doc.pagesOrDuration ? ` · ${doc.pagesOrDuration}` : ""}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -2017,6 +2374,17 @@ export default function AppWorkspacePage() {
                   >
                     <Menu className="w-4 h-4" />
                   </button>
+                  {sidebarCollapsed && (
+                    <button
+                      type="button"
+                      onClick={() => setSidebarCollapsed(false)}
+                      title="Expand sidebar"
+                      aria-label="Expand sidebar"
+                      className="hidden md:inline-flex p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 transition-colors cursor-pointer shrink-0"
+                    >
+                      <ChevronsRight className="w-4 h-4" />
+                    </button>
+                  )}
 
                   <button
                     onClick={() => setActiveTab("dashboard")}
@@ -3143,50 +3511,387 @@ export default function AppWorkspacePage() {
       )}
 
       {/* MODAL 3: HELP & TOOLS MODAL */}
-      {helpModalOpen && (
+      {helpToolModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-md w-full p-7 border border-neutral-200 shadow-2xl relative animate-in zoom-in-95 duration-200">
+          <div
+            className={`bg-white rounded-3xl w-full p-6 sm:p-7 border border-neutral-200 shadow-2xl relative animate-in zoom-in-95 duration-200 ${
+              helpToolModal === "mobile" || helpToolModal === "whats-new"
+                ? "max-w-[680px]"
+                : "max-w-md"
+            }`}
+          >
             <button
-              onClick={() => setHelpModalOpen(false)}
+              type="button"
+              onClick={() => setHelpToolModal(null)}
+              aria-label="Close"
               className="absolute top-5 right-5 w-8 h-8 rounded-full bg-neutral-100 hover:bg-neutral-200 flex items-center justify-center text-neutral-600 transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <h3 className="text-xl font-bold text-neutral-900 mb-2">Help &amp; Tools</h3>
-            <p className="text-xs text-neutral-500 mb-5">
-              Welcome to LearnNova! Here is how to make the most of your AI study companion.
-            </p>
-
-            <div className="space-y-3.5 text-xs text-neutral-700">
-              <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200/80">
-                <span className="font-semibold text-neutral-900 block mb-1">📄 1. Upload Any Material</span>
-                <p className="text-neutral-500 text-[11px] leading-relaxed">
-                  Upload textbooks, PDF slides, paste YouTube video lectures, or record live classroom audio.
+            {helpToolModal === "feedback" && (
+              <>
+                <h3 className="text-xl font-bold text-neutral-900 mb-1">Send Feedback</h3>
+                <p className="text-xs text-neutral-500 mb-4">
+                  Tell us what would make LearnNova better for your studying.
                 </p>
-              </div>
+                {feedbackStatus === "sent" ? (
+                  <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                    Thank you! Your feedback has been saved.
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!feedbackText.trim()) return;
+                      setFeedbackStatus("sending");
+                      try {
+                        // shortcut: stores feedback note in leads.plan_name (64-char column) until a dedicated feedback table exists
+                        const res = await fetch("/api/leads", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            email: user?.email || "feedback@learnnova.ai",
+                            source: "app_feedback",
+                            planName: feedbackText.trim().slice(0, 64),
+                          }),
+                        });
+                        if (!res.ok) throw new Error("Failed");
+                        setFeedbackStatus("sent");
+                        setFeedbackText("");
+                      } catch {
+                        setFeedbackStatus("error");
+                      }
+                    }}
+                    className="space-y-3"
+                  >
+                    <textarea
+                      rows={4}
+                      required
+                      value={feedbackText}
+                      onChange={(e) => setFeedbackText(e.target.value)}
+                      placeholder="Share a bug report, study workflow idea, or feature request..."
+                      className="w-full p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200 text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900 focus:bg-white resize-none"
+                    />
+                    {feedbackStatus === "error" && (
+                      <p className="text-xs text-red-600">Could not submit feedback. Please try again.</p>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={feedbackStatus === "sending" || !feedbackText.trim()}
+                      className="w-full py-2.5 rounded-full bg-neutral-900 text-white text-xs font-semibold hover:bg-black transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {feedbackStatus === "sending" ? "Sending..." : "Submit Feedback"}
+                    </button>
+                  </form>
+                )}
+              </>
+            )}
 
-              <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200/80">
-                <span className="font-semibold text-neutral-900 block mb-1">🤖 2. Grounded AI Tutor</span>
-                <p className="text-neutral-500 text-[11px] leading-relaxed">
-                  Ask questions and receive instant answers with exact page citations linking to your materials.
+            {helpToolModal === "guide" && (
+              <>
+                <h3 className="text-xl font-bold text-neutral-900 mb-2">Quick Guide</h3>
+                <p className="text-xs text-neutral-500 mb-5">
+                  Get started with LearnNova in three steps.
                 </p>
-              </div>
+                <div className="space-y-3.5 text-xs text-neutral-700">
+                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200/80">
+                    <span className="font-semibold text-neutral-900 block mb-1">1. Upload Any Material</span>
+                    <p className="text-neutral-500 text-[11px] leading-relaxed">
+                      Upload PDFs, DOCX/PPTX slides, paste YouTube lectures or URLs, or record live audio.
+                    </p>
+                  </div>
+                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200/80">
+                    <span className="font-semibold text-neutral-900 block mb-1">2. Grounded AI Tutor</span>
+                    <p className="text-neutral-500 text-[11px] leading-relaxed">
+                      Ask questions and receive instant explanations with clickable page citations.
+                    </p>
+                  </div>
+                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200/80">
+                    <span className="font-semibold text-neutral-900 block mb-1">3. Active Recall &amp; Quizzes</span>
+                    <p className="text-neutral-500 text-[11px] leading-relaxed">
+                      Switch between Reader, Summary, Notes, 3D Flashcards, and graded Practice Quizzes.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHelpToolModal(null)}
+                  className="w-full mt-6 py-2.5 rounded-full bg-neutral-900 text-white text-xs font-semibold hover:bg-black transition-colors cursor-pointer"
+                >
+                  Got it
+                </button>
+              </>
+            )}
 
-              <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200/80">
-                <span className="font-semibold text-neutral-900 block mb-1">🗂 3. Active Recall &amp; Quizzes</span>
-                <p className="text-neutral-500 text-[11px] leading-relaxed">
-                  Practice with 3D spaced repetition flashcards and test yourself with AI generated quizzes.
+            {(helpToolModal === "mobile" || helpToolModal === "whats-new") && (
+              <div>
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-600 text-[11px] font-semibold">
+                  <span>New</span>
+                  <span className="text-blue-500 font-medium">· Coming Soon</span>
+                </div>
+
+                <h3 className="text-xl sm:text-2xl font-semibold text-neutral-900 tracking-tight mt-2">
+                  LearnNova Mobile App — Coming Soon
+                </h3>
+                <p className="text-xs sm:text-sm text-neutral-500 mt-1">
+                  Access LearnNova anywhere and anytime. Native iOS and Android apps are launching soon.
                 </p>
-              </div>
-            </div>
 
-            <button
-              onClick={() => setHelpModalOpen(false)}
-              className="w-full mt-6 py-2.5 rounded-full bg-neutral-900 text-white text-xs font-semibold hover:bg-black transition-colors cursor-pointer"
-            >
-              Got it
-            </button>
+                <div className="mt-5 rounded-2xl overflow-hidden border border-neutral-200/80 relative pt-5 px-5 sm:pt-7 sm:px-7 pb-0">
+                  <Image
+                    src="/images/mobile-app-bg.webp"
+                    alt="LearnNova alpine landscape"
+                    fill
+                    sizes="(max-width: 768px) 100vw, 680px"
+                    className="object-cover"
+                  />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 sm:gap-6 items-center relative z-10">
+                    {/* Left Phone Mockup Card flush to bottom edge */}
+                    <div className="sm:col-span-5 bg-[#f8f8f9] rounded-t-[26px] shadow-[0_12px_36px_rgba(0,0,0,0.22)] border-t border-x border-white/80 overflow-hidden text-left pt-3 px-2.5 pb-0">
+                      <div className="flex items-center justify-between px-1 pb-2">
+                        <ChevronLeft className="w-3.5 h-3.5 text-neutral-700 shrink-0" />
+                        <span className="text-[11px] font-semibold text-neutral-900 truncate px-1">
+                          Chemistry - Acid &amp; Bases
+                        </span>
+                        <MoreVertical className="w-3.5 h-3.5 text-neutral-600 shrink-0" />
+                      </div>
+
+                      <div className="grid grid-cols-2 text-center text-[10.5px] font-medium border-b border-neutral-200/80 mb-2">
+                        <span className="pb-1.5 text-neutral-500">Content</span>
+                        <span className="pb-1.5 text-neutral-950 font-semibold border-b-2 border-neutral-950">
+                          Study
+                        </span>
+                      </div>
+
+                      <p className="text-[9.5px] font-medium text-neutral-500 px-1 mb-1">
+                        Generate
+                      </p>
+                      <div className="bg-white rounded-xl border border-neutral-200/70 divide-y divide-neutral-100">
+                        {[
+                          {
+                            icon: Layers,
+                            label: "Flashcards",
+                            pillBg: "bg-amber-50 text-amber-500",
+                            trailing: "sliders",
+                          },
+                          {
+                            icon: Check,
+                            label: "Quiz",
+                            pillBg: "bg-rose-50 text-rose-500",
+                            trailing: "sliders",
+                          },
+                          {
+                            icon: Headphones,
+                            label: "Podcast",
+                            pillBg: "bg-violet-50 text-violet-500",
+                            trailing: "sliders",
+                          },
+                          {
+                            icon: FileText,
+                            label: "Summary",
+                            pillBg: "bg-sky-50 text-sky-500",
+                            trailing: "sliders",
+                          },
+                          {
+                            icon: BookOpen,
+                            label: "Chapters",
+                            pillBg: "bg-emerald-50 text-emerald-500",
+                            trailing: "chevron",
+                          },
+                          {
+                            icon: Edit3,
+                            label: "Notes",
+                            pillBg: "bg-amber-50 text-amber-600",
+                            trailing: "chevron",
+                          },
+                        ].map((row) => {
+                          const IconComp = row.icon;
+                          return (
+                            <div
+                              key={row.label}
+                              className="flex items-center justify-between px-2.5 py-1.5 text-[10.5px] text-neutral-800"
+                            >
+                              <span className="flex items-center gap-2 font-medium">
+                                <span
+                                  className={`w-4.5 h-4.5 rounded-full flex items-center justify-center shrink-0 ${row.pillBg}`}
+                                >
+                                  <IconComp className="w-2.5 h-2.5" />
+                                </span>
+                                {row.label}
+                              </span>
+                              {row.trailing === "sliders" ? (
+                                <SlidersHorizontal className="w-3 h-3 text-neutral-400 shrink-0" />
+                              ) : (
+                                <ChevronRight className="w-3 h-3 text-neutral-400 shrink-0" />
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="mt-2.5 px-1 mb-1 flex items-center justify-between text-[9.5px] text-neutral-500">
+                        <span className="font-medium">My Sets</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Filter className="w-2.5 h-2.5" />
+                          Filter (1)
+                        </span>
+                      </div>
+
+                      <div className="bg-white rounded-t-xl border-t border-x border-neutral-200/70 divide-y divide-neutral-100">
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-4.5 h-4.5 rounded-full bg-violet-50 text-violet-500 flex items-center justify-center shrink-0">
+                              <Headphones className="w-2.5 h-2.5" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-[10px] font-medium text-neutral-900 truncate">
+                                Acids, Bases, and Acid-Base Reacti...
+                              </p>
+                              <p className="text-[8.5px] text-neutral-400">Default</p>
+                            </div>
+                          </div>
+                          <span className="w-4.5 h-4.5 rounded-full bg-black text-white flex items-center justify-center shrink-0">
+                            <Play className="w-2.5 h-2.5 fill-current" />
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-4.5 h-4.5 rounded-full bg-sky-50 text-sky-500 flex items-center justify-center shrink-0">
+                              <FileText className="w-2.5 h-2.5" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-[10px] font-medium text-neutral-900 truncate">
+                                Detailed Summary
+                              </p>
+                              <p className="text-[8.5px] text-neutral-400">2/6/2026</p>
+                            </div>
+                          </div>
+                          <ChevronRight className="w-3 h-3 text-neutral-400 shrink-0" />
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-4.5 h-4.5 rounded-full bg-amber-50 text-amber-500 flex items-center justify-center shrink-0">
+                              <Layers className="w-2.5 h-2.5" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-[10px] font-medium text-neutral-900 truncate">
+                                Everyday pH Values and Acidity
+                              </p>
+                              <p className="text-[8.5px] text-neutral-400">20 cards for today</p>
+                            </div>
+                          </div>
+                          <ChevronRight className="w-3 h-3 text-neutral-400 shrink-0" />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right App Store + Google Play Coming Soon Cards */}
+                    <div className="sm:col-span-7 pb-5 sm:pb-7 flex items-center justify-center gap-3.5 sm:gap-4">
+                      <div className="flex flex-col items-center gap-2.5 w-32 sm:w-36">
+                        <div className="w-full rounded-lg bg-black text-white px-3 py-1.5 flex items-center justify-center gap-2 shadow-md border border-white/15">
+                          <AppleIcon className="w-4 h-4 shrink-0" />
+                          <div className="text-left leading-tight">
+                            <span className="block text-[8px] text-neutral-300">Download on the</span>
+                            <span className="block text-xs font-semibold">App Store</span>
+                          </div>
+                        </div>
+                        <div className="w-full aspect-square rounded-2xl bg-white shadow-xl border border-white p-3 flex flex-col items-center justify-center gap-2">
+                          <QrCode className="w-14 h-14 text-neutral-300" strokeWidth={1.6} />
+                          <span className="px-2.5 py-0.5 rounded-full bg-neutral-900 text-white text-[10px] font-semibold">
+                            Coming Soon
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col items-center gap-2.5 w-32 sm:w-36">
+                        <div className="w-full rounded-lg bg-black text-white px-3 py-1.5 flex items-center justify-center gap-2 shadow-md border border-white/15">
+                          <GooglePlayIcon className="w-4 h-4 shrink-0" />
+                          <div className="text-left leading-tight">
+                            <span className="block text-[8px] text-neutral-300 uppercase">Get it on</span>
+                            <span className="block text-xs font-semibold">Google Play</span>
+                          </div>
+                        </div>
+                        <div className="w-full aspect-square rounded-2xl bg-white shadow-xl border border-white p-3 flex flex-col items-center justify-center gap-2">
+                          <QrCode className="w-14 h-14 text-neutral-300" strokeWidth={1.6} />
+                          <span className="px-2.5 py-0.5 rounded-full bg-neutral-900 text-white text-[10px] font-semibold">
+                            Coming Soon
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Action Row */}
+                <div className="mt-5 flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setHelpToolModal(null)}
+                    className="px-4 py-2 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-xs sm:text-sm font-medium text-neutral-700 transition-colors cursor-pointer"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    disabled={appWaitlistStatus !== "idle"}
+                    onClick={async () => {
+                      setAppWaitlistStatus("saving");
+                      try {
+                        await fetch("/api/leads", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            email: user?.email || "app@learnnova.ai",
+                            source: "mobile_app_coming_soon",
+                            planName: "mobile_app_waitlist",
+                          }),
+                        });
+                      } catch {
+                        // Keep UI responsive even offline
+                      }
+                      setAppWaitlistStatus("saved");
+                    }}
+                    className="px-4 py-2 rounded-xl bg-neutral-900 hover:bg-black text-white text-xs sm:text-sm font-medium transition-colors cursor-pointer disabled:opacity-75"
+                  >
+                    {appWaitlistStatus === "saved"
+                      ? "Notify Saved ✓"
+                      : appWaitlistStatus === "saving"
+                        ? "Saving..."
+                        : "App Coming Soon"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {helpToolModal === "extension" && (
+              <>
+                <h3 className="text-xl font-bold text-neutral-900 mb-2">Chrome Extension</h3>
+                <p className="text-xs text-neutral-500 mb-5">
+                  Study alongside YouTube lectures and articles directly inside the Chrome side panel.
+                </p>
+                <div className="space-y-3 text-xs text-neutral-700">
+                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200/80">
+                    <span className="font-semibold text-neutral-900 block mb-1">Load Unpacked in Chrome</span>
+                    <p className="text-neutral-500 text-[11px] leading-relaxed">
+                      Open <code>chrome://extensions</code>, enable <strong>Developer mode</strong>, click <strong>Load unpacked</strong>, and select the <code>extension/</code> folder in your LearnNova project.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHelpToolModal(null)}
+                  className="w-full mt-6 py-2.5 rounded-full bg-neutral-900 text-white text-xs font-semibold hover:bg-black transition-colors cursor-pointer"
+                >
+                  Got it
+                </button>
+              </>
+            )}
+
+
           </div>
         </div>
       )}

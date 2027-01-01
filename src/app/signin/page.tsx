@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LearnNovaLogo } from "@/components/Icons";
-import { Eye, EyeOff, ArrowRight } from "lucide-react";
+import { LearnNovaLogo, LearnNovaMark } from "@/components/Icons";
+import { Eye, EyeOff } from "lucide-react";
 import { authClient } from "@/lib/auth/client";
 
 export function GoogleLogo({ className = "w-5 h-5" }: { className?: string }) {
@@ -41,6 +41,7 @@ export default function SignInPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const emailInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!isPending && session?.user) {
@@ -145,76 +146,104 @@ export default function SignInPage() {
     }
   };
 
+  const canSubmit = Boolean(email.trim() && password.length >= 6);
+
   return (
-    <div className="min-h-screen bg-[#fafafa] flex flex-col justify-between text-neutral-900 selection:bg-neutral-200">
-      {/* Top Header */}
-      <header className="w-full px-6 py-5 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="hover:opacity-85 transition-opacity">
-            <LearnNovaLogo />
+    <div className="min-h-screen bg-[#121212] text-white flex flex-col md:flex-row selection:bg-white/20">
+      {/* Left Sidebar: LearnNova Intro */}
+      <aside className="w-full md:w-[270px] lg:w-[290px] bg-[#1a1a1a] border-b md:border-b-0 md:border-r border-white/[0.08] p-6 sm:p-7 flex flex-col justify-between shrink-0">
+        <div>
+          <Link href="/" className="inline-block hover:opacity-90 transition-opacity">
+            <LearnNovaLogo className="h-6 text-white" />
           </Link>
+
+          <div className="mt-6 md:mt-10 space-y-3 text-[13px] leading-relaxed text-neutral-300">
+            <h2 className="text-[15px] font-semibold text-white">
+              Welcome to LearnNova
+            </h2>
+            <p className="text-neutral-200">An AI tutor made for you.</p>
+            <p>
+              LearnNova turns learning materials into concise notes, interactive
+              tutoring, flashcards, and personalized tests.
+            </p>
+            <p className="hidden md:block text-neutral-400">
+              We are continuously improving the platform and welcome your feedback.
+            </p>
+          </div>
         </div>
 
-        <Link
-          href="/"
-          className="text-xs sm:text-sm font-medium text-neutral-500 hover:text-black transition-colors"
+        <button
+          type="button"
+          onClick={() => {
+            setIsSignUp(false);
+            setErrorMessage("");
+            setSuccessMessage("");
+            emailInputRef.current?.focus();
+          }}
+          className="hidden md:block w-full py-2.5 px-5 mt-8 rounded-full bg-white hover:bg-neutral-200 text-neutral-950 font-semibold text-sm transition-colors cursor-pointer"
         >
-          Back to website
-        </Link>
-      </header>
+          Sign in
+        </button>
+      </aside>
 
-      {/* Main Form Center Box */}
-      <div className="flex-1 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white rounded-3xl sm:rounded-[36px] p-8 sm:p-10 border border-neutral-200/90 shadow-xl flex flex-col items-center text-center">
-          
-          {/* Logo mark */}
-          <div className="mb-4">
-            <svg width="32" height="32" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <rect x="3" y="4" width="6" height="20" rx="3" fill="#000000" />
-              <rect x="13" y="10" width="6" height="14" rx="3" fill="#000000" />
-              <circle cx="23" cy="7" r="3" fill="#000000" />
-            </svg>
-          </div>
+      {/* Right Pane: Auth Form */}
+      <main className="flex-1 flex items-center justify-center p-6 sm:p-10">
+        <div className="w-full max-w-[380px] flex flex-col items-center">
+          <Link
+            href="/"
+            aria-label="LearnNova Home"
+            className="mb-4 text-white hover:opacity-85 transition-opacity"
+          >
+            <LearnNovaMark className="w-8 h-8" />
+          </Link>
 
-          <h1 className="text-2xl sm:text-[28px] font-semibold text-neutral-900 tracking-tight mb-2">
+          <h1 className="text-2xl sm:text-[26px] font-semibold text-white tracking-tight text-center mb-1.5">
             {isSignUp ? "Create your account" : "Welcome back"}
           </h1>
 
-          <p className="text-sm text-neutral-500 mb-8 font-normal">
+          <p className="text-sm text-neutral-400 text-center mb-7">
             {isSignUp
-              ? "Start learning smarter with your personal AI tutor on Neon."
+              ? "Start your learning journey with LearnNova."
               : "Let's continue your learning journey."}
           </p>
 
           {errorMessage && (
-            <div role="alert" className="mb-5 w-full rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-left text-xs leading-5 text-red-700">
+            <div
+              role="alert"
+              className="mb-5 w-full rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-left text-xs leading-5 text-red-300"
+            >
               {errorMessage}
             </div>
           )}
 
           {successMessage && (
-            <div role="status" className="mb-5 w-full rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-left text-xs leading-5 text-emerald-700">
+            <div
+              role="status"
+              className="mb-5 w-full rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-left text-xs leading-5 text-emerald-300"
+            >
               {successMessage}
             </div>
           )}
 
           {/* Social Logins */}
-          <div className="w-full space-y-3 mb-6">
+          <div className="w-full space-y-3 mb-5">
             <button
+              type="button"
               onClick={() => handleOAuth("google")}
               disabled={isLoading}
-              className="w-full py-3 px-4 rounded-2xl bg-white hover:bg-neutral-50 border border-neutral-200/90 text-sm font-medium text-neutral-800 shadow-2xs flex items-center justify-center gap-3 transition-all active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full py-3 px-4 rounded-xl bg-[#181818] hover:bg-[#222222] border border-white/[0.1] text-sm font-medium text-white flex items-center justify-center gap-2.5 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
             >
               <GoogleLogo className="w-4 h-4" />
               <span>Continue with Google</span>
             </button>
 
             <button
+              type="button"
               onClick={() => handleOAuth("github")}
               disabled={isLoading}
-              className="w-full py-3 px-4 rounded-2xl bg-white hover:bg-neutral-50 border border-neutral-200/90 text-sm font-medium text-neutral-800 shadow-2xs flex items-center justify-center gap-3 transition-all active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full py-3 px-4 rounded-xl bg-[#181818] hover:bg-[#222222] border border-white/[0.1] text-sm font-medium text-white flex items-center justify-center gap-2.5 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <svg className="w-4 h-4 text-black fill-current" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 text-white fill-current" viewBox="0 0 24 24" aria-hidden="true">
                 <path fillRule="evenodd" clipRule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
               </svg>
               <span>Continue with GitHub</span>
@@ -222,40 +251,37 @@ export default function SignInPage() {
           </div>
 
           {/* Divider */}
-          <div className="w-full flex items-center gap-4 my-2 mb-6">
-            <div className="flex-1 h-px bg-neutral-200"></div>
-            <span className="text-xs text-neutral-400 font-medium select-none">
+          <div className="w-full flex items-center gap-3 my-2 mb-5">
+            <div className="flex-1 h-px bg-white/[0.08]" />
+            <span className="text-xs text-neutral-400 select-none">
               or continue with
             </span>
-            <div className="flex-1 h-px bg-neutral-200"></div>
+            <div className="flex-1 h-px bg-white/[0.08]" />
           </div>
 
           {/* Email / Password Form */}
-          <form onSubmit={handleSubmit} className="w-full space-y-3.5">
+          <form onSubmit={handleSubmit} className="w-full space-y-3">
             {isSignUp && (
-              <div>
-                <input
-                  type="text"
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Your Name"
-                  className="w-full px-4 py-3 rounded-2xl bg-neutral-50 border border-neutral-200/80 text-sm text-neutral-900 placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-neutral-900 focus:bg-white transition-all"
-                />
-              </div>
+              <input
+                type="text"
+                autoComplete="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your name"
+                className="w-full px-4 py-3 rounded-xl bg-[#181818] border border-white/[0.1] text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-white/35 transition-colors"
+              />
             )}
 
-            <div>
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Enter your email"
-                className="w-full px-4 py-3 rounded-2xl bg-neutral-50 border border-neutral-200/80 text-sm text-neutral-900 placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-neutral-900 focus:bg-white transition-all"
-              />
-            </div>
+            <input
+              ref={emailInputRef}
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Enter your email"
+              className="w-full px-4 py-3 rounded-xl bg-[#181818] border border-white/[0.1] text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-white/35 transition-colors"
+            />
 
             <div className="relative">
               <input
@@ -266,12 +292,13 @@ export default function SignInPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full px-4 py-3 pr-11 rounded-2xl bg-neutral-50 border border-neutral-200/80 text-sm text-neutral-900 placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-neutral-900 focus:bg-white transition-all"
+                className="w-full px-4 py-3 pr-11 rounded-xl bg-[#181818] border border-white/[0.1] text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-white/35 transition-colors"
               />
               <button
                 type="button"
+                aria-label={showPassword ? "Hide password" : "Show password"}
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 transition-colors"
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white transition-colors cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -283,7 +310,7 @@ export default function SignInPage() {
                   type="button"
                   onClick={handlePasswordReset}
                   disabled={isLoading}
-                  className="text-xs text-neutral-500 hover:text-black transition-colors"
+                  className="text-xs text-neutral-400 hover:text-white transition-colors cursor-pointer"
                 >
                   Forgot password?
                 </button>
@@ -293,21 +320,22 @@ export default function SignInPage() {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3.5 px-6 rounded-full bg-neutral-800 hover:bg-black text-white font-medium text-sm transition-all shadow-md active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 mt-4 disabled:cursor-not-allowed disabled:opacity-50"
+              className={`w-full py-3 px-6 rounded-full font-semibold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2 mt-2 disabled:cursor-not-allowed disabled:opacity-50 ${
+                canSubmit
+                  ? "bg-white hover:bg-neutral-200 text-neutral-950"
+                  : "bg-neutral-400/75 hover:bg-neutral-300 text-neutral-950"
+              }`}
             >
               {isLoading ? (
                 <span>{isSignUp ? "Creating your account..." : "Signing you in..."}</span>
               ) : (
-                <>
-                  <span>{isSignUp ? "Sign Up" : "Sign In"}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
+                <span>{isSignUp ? "Sign Up" : "Sign In"}</span>
               )}
             </button>
           </form>
 
           {/* Toggle between Sign In / Sign Up */}
-          <div className="mt-6 text-xs text-neutral-500">
+          <div className="mt-6 text-xs text-neutral-400">
             {isSignUp ? "Already have an account?" : "Don't have an account?"}{" "}
             <button
               type="button"
@@ -316,19 +344,13 @@ export default function SignInPage() {
                 setErrorMessage("");
                 setSuccessMessage("");
               }}
-              className="font-semibold text-neutral-900 hover:underline cursor-pointer ml-1"
+              className="font-semibold text-white hover:underline cursor-pointer ml-0.5"
             >
               {isSignUp ? "Sign in" : "Sign up"}
             </button>
           </div>
-
         </div>
-      </div>
-
-      {/* Footer info */}
-      <footer className="w-full py-4 text-center text-xs text-neutral-400">
-        © 2026 LearnNova Inc. All rights reserved. Powered by Neon.
-      </footer>
+      </main>
     </div>
   );
 }
