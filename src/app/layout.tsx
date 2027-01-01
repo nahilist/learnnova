@@ -1,6 +1,12 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
 
 const inter = Inter({
   variable: "--font-inter",
@@ -37,8 +43,8 @@ export default function RootLayout({
       className={`${inter.variable} ${inter.className}`}
     >
       <head>
-        <link rel="preconnect" href="https://learnnova.s3.us-east-1.amazonaws.com" crossOrigin="anonymous" />
-        <link rel="dns-prefetch" href="https://learnnova.s3.us-east-1.amazonaws.com" />
+        <link rel="preconnect" href="https://ykzovpefptajgytobvdi.supabase.co" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://ykzovpefptajgytobvdi.supabase.co" />
         <link
           rel="preload"
           as="image"

@@ -1476,7 +1476,7 @@ export default function AppWorkspacePage() {
       {/* 1. LEFT SIDEBAR (100% MATCHING SCREENSHOT)                */}
       {/* ========================================================= */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#fafafa] border-r border-[#ededed] flex flex-col justify-between transition-transform duration-200 ease-in-out ${
+        className={`fixed inset-y-0 left-0 z-50 h-dvh w-[min(84vw,17rem)] md:w-64 bg-[#fafafa] border-r border-[#ededed] flex flex-col justify-between transition-transform duration-200 ease-in-out ${
           sidebarCollapsed ? "md:hidden" : "md:static md:translate-x-0"
         } ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
@@ -1795,7 +1795,7 @@ export default function AppWorkspacePage() {
         </div>
 
         {/* Bottom Section: Plan Pill + Profile Box */}
-        <div className="px-4 pt-2 pb-4 relative shrink-0">
+        <div className="px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] relative shrink-0">
 
           {/* User Menu Popover */}
           {userMenuOpen && (
@@ -3688,9 +3688,9 @@ export default function AppWorkspacePage() {
 
       {/* MODAL 3C: HELP & TOOLS MODAL */}
       {helpToolModal && helpToolModal !== "guide" && helpToolModal !== "settings" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto bg-black/40 backdrop-blur-xs">
           <div
-            className={`bg-white rounded-3xl w-full p-6 sm:p-7 border border-neutral-200 shadow-2xl relative animate-in zoom-in-95 duration-200 ${
+            className={`bg-white rounded-2xl sm:rounded-3xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] border border-neutral-200 shadow-2xl relative animate-in zoom-in-95 duration-200 ${
               helpToolModal === "whats-new" ? "max-w-[680px]" : "max-w-md"
             }`}
           >
@@ -3745,7 +3745,7 @@ export default function AppWorkspacePage() {
                       value={feedbackText}
                       onChange={(e) => setFeedbackText(e.target.value)}
                       placeholder="Share a bug report, study workflow idea, or feature request..."
-                      className="w-full p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200 text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900 focus:bg-white resize-none"
+                      className="w-full p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200 text-base sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900 focus:bg-white resize-none"
                     />
                     {feedbackStatus === "error" && (
                       <p className="text-xs text-red-600">Could not submit feedback. Please try again.</p>
@@ -3932,34 +3932,34 @@ export default function AppWorkspacePage() {
                     </div>
 
                     {/* Right App Store + Google Play Coming Soon Cards */}
-                    <div className="sm:col-span-7 pb-5 sm:pb-7 flex items-center justify-center gap-3.5 sm:gap-4">
-                      <div className="flex flex-col items-center gap-2.5 w-32 sm:w-36">
-                        <div className="w-full rounded-lg bg-black text-white px-3 py-1.5 flex items-center justify-center gap-2 shadow-md border border-white/15">
+                    <div className="sm:col-span-7 pb-5 sm:pb-7 grid grid-cols-2 gap-3 w-full max-w-[300px] sm:max-w-[320px] mx-auto">
+                      <div className="flex flex-col items-center gap-2.5 min-w-0">
+                        <div className="w-full rounded-lg bg-black text-white px-2.5 py-1.5 flex items-center justify-center gap-1.5 shadow-md border border-white/15">
                           <AppleIcon className="w-4 h-4 shrink-0" />
-                          <div className="text-left leading-tight">
-                            <span className="block text-[8px] text-neutral-300">Download on the</span>
-                            <span className="block text-xs font-semibold">App Store</span>
+                          <div className="text-left leading-tight min-w-0">
+                            <span className="block text-[8px] text-neutral-300 truncate">Download on the</span>
+                            <span className="block text-[11px] sm:text-xs font-semibold truncate">App Store</span>
                           </div>
                         </div>
-                        <div className="w-full aspect-square rounded-2xl bg-white shadow-xl border border-white p-3 flex flex-col items-center justify-center gap-2">
-                          <QrCode className="w-14 h-14 text-neutral-300" strokeWidth={1.6} />
-                          <span className="px-2.5 py-0.5 rounded-full bg-neutral-900 text-white text-[10px] font-semibold">
+                        <div className="w-full aspect-square rounded-2xl bg-white shadow-xl border border-white p-2.5 flex flex-col items-center justify-center gap-1.5">
+                          <QrCode className="w-12 h-12 sm:w-14 sm:h-14 text-neutral-300" strokeWidth={1.6} />
+                          <span className="px-2 py-0.5 rounded-full bg-neutral-900 text-white text-[9.5px] sm:text-[10px] font-semibold">
                             Coming Soon
                           </span>
                         </div>
                       </div>
 
-                      <div className="flex flex-col items-center gap-2.5 w-32 sm:w-36">
-                        <div className="w-full rounded-lg bg-black text-white px-3 py-1.5 flex items-center justify-center gap-2 shadow-md border border-white/15">
+                      <div className="flex flex-col items-center gap-2.5 min-w-0">
+                        <div className="w-full rounded-lg bg-black text-white px-2.5 py-1.5 flex items-center justify-center gap-1.5 shadow-md border border-white/15">
                           <GooglePlayIcon className="w-4 h-4 shrink-0" />
-                          <div className="text-left leading-tight">
-                            <span className="block text-[8px] text-neutral-300 uppercase">Get it on</span>
-                            <span className="block text-xs font-semibold">Google Play</span>
+                          <div className="text-left leading-tight min-w-0">
+                            <span className="block text-[8px] text-neutral-300 uppercase truncate">Get it on</span>
+                            <span className="block text-[11px] sm:text-xs font-semibold truncate">Google Play</span>
                           </div>
                         </div>
-                        <div className="w-full aspect-square rounded-2xl bg-white shadow-xl border border-white p-3 flex flex-col items-center justify-center gap-2">
-                          <QrCode className="w-14 h-14 text-neutral-300" strokeWidth={1.6} />
-                          <span className="px-2.5 py-0.5 rounded-full bg-neutral-900 text-white text-[10px] font-semibold">
+                        <div className="w-full aspect-square rounded-2xl bg-white shadow-xl border border-white p-2.5 flex flex-col items-center justify-center gap-1.5">
+                          <QrCode className="w-12 h-12 sm:w-14 sm:h-14 text-neutral-300" strokeWidth={1.6} />
+                          <span className="px-2 py-0.5 rounded-full bg-neutral-900 text-white text-[9.5px] sm:text-[10px] font-semibold">
                             Coming Soon
                           </span>
                         </div>

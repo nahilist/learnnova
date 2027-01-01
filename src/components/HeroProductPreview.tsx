@@ -7,7 +7,7 @@ import { observeVideoInViewport } from "@/lib/observeVideo";
 import "./HeroProductPreview.css";
 
 const LANDING_PAGE_VIDEO =
-  "https://learnnova.s3.us-east-1.amazonaws.com/LandingPageVideo%2B(1).mp4";
+  "https://ykzovpefptajgytobvdi.supabase.co/storage/v1/object/public/learnova/landing-page-video.mp4";
 
 export function HeroProductPreview() {
   const sectionRef = useRef<HTMLElement>(null);

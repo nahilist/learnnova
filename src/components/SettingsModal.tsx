@@ -115,7 +115,7 @@ export function SettingsModal({
         aria-modal="true"
         aria-label="Settings"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[780px] h-[min(540px,86vh)] bg-white rounded-3xl border border-neutral-200 shadow-2xl overflow-hidden flex flex-col md:flex-row animate-in zoom-in-95 duration-200"
+        className="w-full max-w-[780px] h-[min(560px,92dvh)] bg-white rounded-2xl sm:rounded-3xl border border-neutral-200 shadow-2xl overflow-hidden flex flex-col md:flex-row animate-in zoom-in-95 duration-200"
       >
         {/* Left Navigation Column */}
         <aside className="w-full md:w-[215px] bg-[#fafafa] border-b md:border-b-0 md:border-r border-neutral-200/80 p-3 flex flex-col shrink-0">
@@ -128,7 +128,7 @@ export function SettingsModal({
             <X className="w-4 h-4" />
           </button>
 
-          <nav className="flex md:flex-col gap-1 overflow-x-auto md:overflow-visible">
+          <nav className="flex md:flex-col gap-1 overflow-x-auto md:overflow-visible [scrollbar-width:none]">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -152,7 +152,7 @@ export function SettingsModal({
         </aside>
 
         {/* Right Content Area */}
-        <div className="flex-1 p-5 sm:p-7 overflow-y-auto bg-white">
+        <div className="flex-1 p-4 sm:p-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] overflow-y-auto bg-white">
           {activeTab === "account" && (
             <div>
               {/* Complete Profile Banner */}
@@ -196,7 +196,7 @@ export function SettingsModal({
                         type="text"
                         value={draftName}
                         onChange={(e) => setDraftName(e.target.value)}
-                        className="px-2.5 py-1 rounded-lg border border-neutral-300 text-xs text-neutral-900 focus:outline-none focus:border-neutral-900"
+                        className="w-36 sm:w-auto px-2.5 py-1 rounded-lg border border-neutral-300 text-base sm:text-xs text-neutral-900 focus:outline-none focus:border-neutral-900"
                         autoFocus
                       />
                       <button
@@ -226,8 +226,8 @@ export function SettingsModal({
                 </div>
 
                 <div className="py-3.5 flex items-center justify-between gap-4">
-                  <span className="font-medium text-neutral-900">Email</span>
-                  <span className="text-neutral-600 truncate">{email}</span>
+                  <span className="font-medium text-neutral-900 shrink-0">Email</span>
+                  <span className="text-neutral-600 text-right break-all sm:break-normal">{email}</span>
                 </div>
 
                 <div className="py-3.5 flex items-center justify-between gap-4">
@@ -253,7 +253,7 @@ export function SettingsModal({
               </div>
 
               {/* Referral Link Row */}
-              <div className="pt-5 mt-2 border-t border-neutral-200/80 flex items-center justify-between gap-4">
+              <div className="pt-5 mt-2 border-t border-neutral-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                 <div>
                   <p className="text-[13px] font-semibold text-neutral-900">
                     15% Off - Referral Link
@@ -283,7 +283,7 @@ export function SettingsModal({
                 </p>
               </div>
 
-              <div className="p-4 rounded-2xl border border-neutral-200/80 flex items-center justify-between gap-3">
+              <div className="p-4 rounded-2xl border border-neutral-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <p className="text-[13px] font-medium text-neutral-900">Appearance</p>
                   <p className="text-[11px] text-neutral-500 mt-0.5">
@@ -325,7 +325,7 @@ export function SettingsModal({
                   value={draftGoal}
                   onChange={(e) => setDraftGoal(e.target.value)}
                   placeholder="e.g. MCAT Biology, Organic Chemistry, CS50..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-neutral-200 text-xs sm:text-[13px] focus:outline-none focus:border-neutral-900"
+                  className="w-full px-3.5 py-2 rounded-xl border border-neutral-200 text-base sm:text-[13px] focus:outline-none focus:border-neutral-900"
                 />
                 <div className="flex justify-end">
                   <button
@@ -349,7 +349,7 @@ export function SettingsModal({
                 </p>
               </div>
 
-              <div className="p-4 rounded-2xl border border-neutral-200/80 flex items-center justify-between gap-4">
+              <div className="p-4 rounded-2xl border border-neutral-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                 <div>
                   <p className="text-[14px] font-semibold text-neutral-900">
                     {isFreePlan

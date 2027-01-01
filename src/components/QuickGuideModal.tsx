@@ -289,18 +289,28 @@ export function QuickGuideModal({
         aria-modal="true"
         aria-label="Quick Guide"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[960px] h-[min(640px,88vh)] bg-white rounded-3xl border border-neutral-200 shadow-2xl overflow-hidden flex flex-col md:flex-row animate-in zoom-in-95 duration-200"
+        className="w-full max-w-[960px] h-[min(640px,92dvh)] bg-white rounded-2xl sm:rounded-3xl border border-neutral-200 shadow-2xl overflow-hidden flex flex-col md:flex-row animate-in zoom-in-95 duration-200"
       >
         {/* Left Navigation Column */}
-        <aside className="w-full md:w-[272px] max-h-[240px] md:max-h-none border-b md:border-b-0 md:border-r border-neutral-200/80 flex flex-col bg-white shrink-0">
-          <div className="px-5 pt-5 pb-4 border-b border-neutral-200/80 shrink-0">
-            <h2 className="text-[19px] font-semibold text-neutral-900 tracking-tight leading-snug">
-              Quick Guide
-            </h2>
-            <p className="text-[13px] text-neutral-500 mt-0.5">Explore 10+ features</p>
+        <aside className="w-full md:w-[272px] max-h-[190px] sm:max-h-[225px] md:max-h-none border-b md:border-b-0 md:border-r border-neutral-200/80 flex flex-col bg-white shrink-0">
+          <div className="px-4 sm:px-5 pt-3.5 sm:pt-5 pb-2.5 sm:pb-4 border-b border-neutral-200/80 shrink-0 flex items-center justify-between md:block">
+            <div>
+              <h2 className="text-[17px] sm:text-[19px] font-semibold text-neutral-900 tracking-tight leading-snug">
+                Quick Guide
+              </h2>
+              <p className="text-[12px] sm:text-[13px] text-neutral-500 mt-0.5">Explore 10+ features</p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Quick Guide"
+              className="md:hidden p-1.5 rounded-lg text-neutral-400 hover:text-neutral-900 hover:bg-neutral-100 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
-          <div className="px-4 pt-3 pb-2 shrink-0">
+          <div className="px-3 sm:px-4 pt-2.5 sm:pt-3 pb-2 shrink-0">
             <div className="relative flex items-center">
               <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 pointer-events-none" />
               <input
@@ -308,7 +318,7 @@ export function QuickGuideModal({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-white border border-neutral-300 focus:border-neutral-900 text-[13px] text-neutral-900 placeholder-neutral-400 focus:outline-none transition-colors"
+                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-white border border-neutral-300 focus:border-neutral-900 text-base md:text-[13px] text-neutral-900 placeholder-neutral-400 focus:outline-none transition-colors"
               />
             </div>
           </div>
@@ -366,7 +376,7 @@ export function QuickGuideModal({
               type="button"
               onClick={onClose}
               aria-label="Close Quick Guide"
-              className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-900 hover:bg-neutral-100 transition-colors cursor-pointer shrink-0"
+              className="hidden md:inline-flex p-1.5 rounded-lg text-neutral-400 hover:text-neutral-900 hover:bg-neutral-100 transition-colors cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -534,7 +544,7 @@ export function QuickGuideModal({
           </div>
 
           {/* Footer Back / Next */}
-          <div className="px-5 sm:px-7 py-3.5 border-t border-neutral-100 flex items-center justify-end gap-2.5 shrink-0">
+          <div className="px-4 sm:px-7 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3.5 border-t border-neutral-100 flex items-center justify-end gap-2.5 shrink-0">
             <button
               type="button"
               disabled={activeIndex <= 0}

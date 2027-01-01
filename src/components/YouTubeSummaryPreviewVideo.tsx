@@ -6,7 +6,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { observeVideoInViewport } from "@/lib/observeVideo";
 
 const YOUTUBE_SUMMARY_VIDEO =
-  "https://learnnova.s3.us-east-1.amazonaws.com/yoytube_summary.mp4";
+  "https://ykzovpefptajgytobvdi.supabase.co/storage/v1/object/public/learnova/yoytube_summary.mp4";
 
 export function YouTubeSummaryPreviewVideo() {
   const sectionRef = useRef<HTMLDivElement>(null);

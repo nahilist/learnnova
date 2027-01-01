@@ -34,7 +34,7 @@ const MINIMAL_FEATURE_CARDS = [
 ] as const;
 
 const YOUTUBE_SUMMARY_VIDEO =
-  "https://learnnova.s3.us-east-1.amazonaws.com/yoytube_summary.mp4";
+  "https://ykzovpefptajgytobvdi.supabase.co/storage/v1/object/public/learnova/yoytube_summary.mp4";
 
 export function FeatureSection() {
   const [isPlaying, setIsPlaying] = useState(false);
