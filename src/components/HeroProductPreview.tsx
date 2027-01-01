@@ -28,13 +28,13 @@ export function HeroProductPreview() {
     ScrollTrigger.config({ ignoreMobileResize: true });
     const media = gsap.matchMedia();
 
-    media.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
+    media.add("(min-width: 768px)", () => {
       const timeline = gsap.timeline({
         defaults: { ease: "none" },
         scrollTrigger: {
           trigger: section,
-          start: "top bottom",
-          end: "top 88px",
+          start: 0,
+          end: () => `+=${Math.max(380, section.offsetTop - 72)}`,
           scrub: 0.35,
           invalidateOnRefresh: true,
         },
@@ -44,14 +44,14 @@ export function HeroProductPreview() {
         .fromTo(
           frame,
           {
-            y: 50,
-            scaleX: 0.62,
-            scaleY: 0.68,
-            rotationX: 18,
+            y: 36,
+            scaleX: 0.72,
+            scaleY: 0.76,
+            rotationX: 24,
             borderRadius: "32px 32px 52px 52px",
           },
           {
-            y: -10,
+            y: -8,
             scaleX: 1,
             scaleY: 1,
             rotationX: 0,
@@ -79,7 +79,11 @@ export function HeroProductPreview() {
         );
     });
 
-    return () => media.revert();
+    const rafId = requestAnimationFrame(() => ScrollTrigger.refresh());
+    return () => {
+      cancelAnimationFrame(rafId);
+      media.revert();
+    };
   }, []);
 
   useEffect(() => {

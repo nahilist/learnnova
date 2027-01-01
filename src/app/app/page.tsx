@@ -48,8 +48,13 @@ import {
   ChevronLeft,
   SlidersHorizontal,
   Filter,
+  Settings,
+  Crown,
+  Sun,
 } from "lucide-react";
 import { LearnNovaLogo, AppleIcon, GooglePlayIcon } from "@/components/Icons";
+import { QuickGuideModal } from "@/components/QuickGuideModal";
+import { SettingsModal } from "@/components/SettingsModal";
 import { authClient } from "@/lib/auth/client";
 import {
   fetchUserWorkspace,
@@ -237,10 +242,16 @@ export default function AppWorkspacePage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [appearanceMenuOpen, setAppearanceMenuOpen] = useState(false);
+  const [appearance, setAppearance] = useState<"light" | "dark" | "system">("light");
+  const [systemPrefersDark, setSystemPrefersDark] = useState(false);
+  const [profileName, setProfileName] = useState("");
+  const [profileCreatedAt, setProfileCreatedAt] = useState<string | null>(null);
+  const [studyGoal, setStudyGoal] = useState("");
   const [sortDropdownOpen, setSortDropdownOpen] = useState(false);
   const [selectedSort, setSelectedSort] = useState<"Newest" | "Oldest" | "A-Z">("Newest");
   const [helpToolModal, setHelpToolModal] = useState<
-    null | "feedback" | "guide" | "mobile" | "extension" | "whats-new"
+    null | "feedback" | "guide" | "extension" | "whats-new" | "settings"
   >(null);
   const [appWaitlistStatus, setAppWaitlistStatus] = useState<"idle" | "saving" | "saved">("idle");
   const [feedbackText, setFeedbackText] = useState("");
@@ -398,6 +409,19 @@ export default function AppWorkspacePage() {
           if (isActive && typeof pData.profile?.studyStreak === "number") {
             setStudyStreak(pData.profile.studyStreak);
           }
+          if (isActive && typeof pData.profile?.name === "string") {
+            setProfileName(pData.profile.name);
+          }
+          if (isActive && typeof pData.profile?.createdAt === "string") {
+            setProfileCreatedAt(pData.profile.createdAt);
+          }
+          if (isActive && typeof pData.profile?.preferences?.studyGoal === "string") {
+            setStudyGoal(pData.profile.preferences.studyGoal);
+          }
+          const savedTheme = pData.profile?.preferences?.appearance;
+          if (isActive && (savedTheme === "light" || savedTheme === "dark" || savedTheme === "system")) {
+            setAppearance(savedTheme);
+          }
         }
       } catch (err: unknown) {
         if (!isActive) return;
@@ -411,6 +435,26 @@ export default function AppWorkspacePage() {
       isActive = false;
     };
   }, [user]);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    mq.addEventListener("change", onChange);
+    const rafId = requestAnimationFrame(() => setSystemPrefersDark(mq.matches));
+    return () => {
+      cancelAnimationFrame(rafId);
+      mq.removeEventListener("change", onChange);
+    };
+  }, []);
+
+  const updateAppearance = (next: "light" | "dark" | "system") => {
+    setAppearance(next);
+    fetch("/api/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preferences: { appearance: next } }),
+    }).catch(() => {});
+  };
 
   // Load Chunks, Notes, and Chat for Selected Document
   useEffect(() => {
@@ -1375,7 +1419,7 @@ export default function AppWorkspacePage() {
     }
   };
 
-  const displayName = user?.name || user?.email?.split("@")[0] || "Student";
+  const displayName = profileName || user?.name || user?.email?.split("@")[0] || "Student";
   const firstName = user?.name ? user.name.split(" ")[0] : user?.email?.split("@")[0] || "there";
 
   const handleLearnAnythingSubmit = () => {
@@ -1419,8 +1463,15 @@ export default function AppWorkspacePage() {
     ? dashboardRecents
     : dashboardRecents.slice(0, 6);
 
+  const isDarkAppearance =
+    appearance === "dark" || (appearance === "system" && systemPrefersDark);
+
   return (
-    <div className="h-dvh w-full bg-white flex overflow-hidden font-sans text-neutral-900 selection:bg-neutral-200">
+    <div
+      className={`h-dvh w-full bg-white flex overflow-hidden font-sans text-neutral-900 selection:bg-neutral-200 ${
+        isDarkAppearance ? "learnnova-dark" : ""
+      }`}
+    >
       {/* ========================================================= */}
       {/* 1. LEFT SIDEBAR (100% MATCHING SCREENSHOT)                */}
       {/* ========================================================= */}
@@ -1685,18 +1736,14 @@ export default function AppWorkspacePage() {
                 <span>Quick Guide</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setAppWaitlistStatus("idle");
-                  setHelpToolModal("mobile");
-                  setSidebarOpen(false);
-                }}
+              <Link
+                href="/mobile-app"
+                onClick={() => setSidebarOpen(false)}
                 className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13.5px] font-medium text-neutral-700 hover:text-neutral-950 hover:bg-[#f0f0f0] transition-colors cursor-pointer text-left"
               >
                 <Smartphone className="w-4 h-4 text-neutral-500 shrink-0" strokeWidth={1.8} />
                 <span>Mobile App (New)</span>
-              </button>
+              </Link>
 
               <button
                 type="button"
@@ -1752,55 +1799,107 @@ export default function AppWorkspacePage() {
 
           {/* User Menu Popover */}
           {userMenuOpen && (
-            <div className="absolute bottom-16 left-0 right-0 bg-white rounded-2xl border border-neutral-200 shadow-xl p-3.5 z-30 animate-in fade-in slide-in-from-bottom-2 text-xs">
-              <div className="pb-2 mb-2 border-b border-neutral-100">
-                <p className="font-semibold text-neutral-900 truncate">{displayName}</p>
-                <p className="text-[11px] text-neutral-400 truncate">
-                  {user?.email || ""}
-                </p>
-              </div>
-              <div className="space-y-1 mb-2.5 text-neutral-600 text-[11px]">
-                {isFreePlan ? (
-                  <div className="flex justify-between py-0.5">
-                    <span>Free Uses Left:</span>
-                    <span className={`font-semibold ${isFreeLimitReached ? "text-amber-700" : "text-neutral-900"}`}>
-                      {freeRemaining} / {freeTotalLimit}
-                    </span>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex justify-between py-0.5">
-                      <span>Active Plan:</span>
-                      <span className="font-semibold text-neutral-900 capitalize">
-                        {usage.plan} ({usage.billingCycle || "monthly"})
-                      </span>
-                    </div>
-                    <div className="flex justify-between py-0.5">
-                      <span>Uploads Today:</span>
-                      <span className="font-semibold text-neutral-900">
-                        {usage.uploadsUsed} / {usage.uploadsLimit}
-                      </span>
-                    </div>
-                  </>
-                )}
-              </div>
-              <Link
-                href={isFreeLimitReached ? "/pricing?limit=reached" : "/pricing"}
-                className="w-full block text-center py-1.5 rounded-xl bg-[#f0fdf4] text-[#16a34a] font-semibold text-xs border border-[#bbf7d0] hover:bg-[#dcfce7] mb-1.5"
-              >
-                {isFreePlan ? "Upgrade Monthly / Yearly" : "Manage Plan"}
-              </Link>
-              <button
-                onClick={async () => {
-                  await authClient.signOut();
-                  router.replace("/signin");
+            <>
+              <div
+                className="fixed inset-0 z-30"
+                onClick={() => {
+                  setUserMenuOpen(false);
+                  setAppearanceMenuOpen(false);
                 }}
-                className="w-full text-left flex items-center gap-1.5 py-1.5 px-2 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out</span>
-              </button>
-            </div>
+              />
+              <div className="absolute bottom-14 left-3 right-3 bg-white rounded-2xl border border-neutral-200/90 shadow-[0_12px_36px_rgba(0,0,0,0.12)] p-1.5 z-40 animate-in fade-in slide-in-from-bottom-2 text-[13.5px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    setAppearanceMenuOpen(false);
+                    setHelpToolModal("settings");
+                    setSidebarOpen(false);
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium text-neutral-900 hover:bg-[#f3f4f6] transition-colors cursor-pointer text-left"
+                >
+                  <Settings className="w-4 h-4 text-neutral-700 shrink-0" strokeWidth={1.8} />
+                  <span>Settings</span>
+                </button>
+
+                <Link
+                  href={isFreeLimitReached ? "/pricing?limit=reached" : "/pricing"}
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    setAppearanceMenuOpen(false);
+                    setSidebarOpen(false);
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium text-neutral-900 hover:bg-[#f3f4f6] transition-colors cursor-pointer text-left"
+                >
+                  <Crown className="w-4 h-4 text-neutral-700 shrink-0" strokeWidth={1.8} />
+                  <span>Pricing</span>
+                </Link>
+
+                <div
+                  className="relative"
+                  onMouseEnter={() => setAppearanceMenuOpen(true)}
+                  onMouseLeave={() => setAppearanceMenuOpen(false)}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setAppearanceMenuOpen((prev) => !prev)}
+                    className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl font-medium text-neutral-900 hover:bg-[#f3f4f6] transition-colors cursor-pointer text-left ${
+                      appearanceMenuOpen ? "bg-[#f3f4f6]" : ""
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Sun className="w-4 h-4 text-neutral-700 shrink-0" strokeWidth={1.8} />
+                      <span>Appearance</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-neutral-500" />
+                  </button>
+
+                  {appearanceMenuOpen && (
+                    <div className="mt-1 md:mt-0 md:absolute md:left-full md:bottom-0 md:pl-2 z-50">
+                      <div className="w-full md:w-44 bg-white rounded-2xl border border-neutral-200/90 shadow-[0_12px_36px_rgba(0,0,0,0.12)] p-1.5 text-[13.5px]">
+                        {(
+                          [
+                            ["system", "System"],
+                            ["light", "Light"],
+                            ["dark", "Dark"],
+                          ] as const
+                        ).map(([value, label]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            onClick={() => {
+                              updateAppearance(value);
+                              setAppearanceMenuOpen(false);
+                            }}
+                            className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-neutral-900 hover:bg-[#f3f4f6] transition-colors cursor-pointer text-left"
+                          >
+                            <span>{label}</span>
+                            {appearance === value && (
+                              <Check className="w-4 h-4 text-neutral-900 shrink-0" />
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="my-1 border-t border-neutral-100" />
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setUserMenuOpen(false);
+                    await authClient.signOut();
+                    router.replace("/signin");
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium text-neutral-900 hover:bg-[#f3f4f6] transition-colors cursor-pointer text-left"
+                >
+                  <LogOut className="w-4 h-4 text-neutral-700 shrink-0" strokeWidth={1.8} />
+                  <span>Log out</span>
+                </button>
+              </div>
+            </>
           )}
 
           {/* Plan Pill Tag resting on top of Profile box */}
@@ -1822,14 +1921,25 @@ export default function AppWorkspacePage() {
 
           {/* Profile Card */}
           <div
-            onClick={() => setUserMenuOpen(!userMenuOpen)}
+            onClick={() => {
+              setAppearanceMenuOpen(false);
+              setUserMenuOpen((prev) => !prev);
+            }}
             className="w-full rounded-2xl border border-[#ededed] bg-white p-2 flex items-center justify-between shadow-2xs hover:border-neutral-300 transition-colors cursor-pointer select-none"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-7 h-7 rounded-full overflow-hidden bg-neutral-900 text-white shrink-0 flex items-center justify-center text-xs font-bold ring-1 ring-neutral-200">
-                <span className="text-[11px] font-semibold">
-                  {displayName[0]?.toUpperCase() || "H"}
-                </span>
+                {(user as { image?: string | null } | undefined)?.image ? (
+                  <img
+                    src={(user as { image?: string | null }).image as string}
+                    alt={displayName}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="text-[11px] font-semibold">
+                    {displayName[0]?.toUpperCase() || "H"}
+                  </span>
+                )}
               </div>
               <span className="text-xs font-medium text-neutral-800 truncate">
                 {displayName}
@@ -3510,14 +3620,78 @@ export default function AppWorkspacePage() {
         </div>
       )}
 
-      {/* MODAL 3: HELP & TOOLS MODAL */}
-      {helpToolModal && (
+      {/* MODAL 3A: QUICK GUIDE MODAL */}
+      <QuickGuideModal
+        isOpen={helpToolModal === "guide"}
+        onClose={() => setHelpToolModal(null)}
+      />
+
+      {/* MODAL 3B: SETTINGS MODAL */}
+      {helpToolModal === "settings" && (
+        <SettingsModal
+          isOpen={true}
+          onClose={() => setHelpToolModal(null)}
+          userId={user?.id}
+          displayName={displayName}
+          email={user?.email || ""}
+          createdAt={profileCreatedAt}
+          studyStreak={studyStreak}
+          contentCount={recentDocs.length}
+          spaceCount={spaces.length}
+          usage={usage}
+          appearance={appearance}
+          studyGoal={studyGoal}
+          onUpdateAppearance={updateAppearance}
+          onSaveName={async (nextName) => {
+            setProfileName(nextName);
+            await fetch("/api/profile", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ name: nextName }),
+            }).catch(() => {});
+          }}
+          onSaveStudyGoal={async (nextGoal) => {
+            setStudyGoal(nextGoal);
+            await fetch("/api/profile", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ preferences: { studyGoal: nextGoal } }),
+            }).catch(() => {});
+          }}
+          onExportWorkspace={() => {
+            const payload = {
+              exportedAt: new Date().toISOString(),
+              spaces,
+              documents: recentDocs,
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], {
+              type: "application/json",
+            });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "learnnova-workspace.json";
+            a.click();
+            URL.revokeObjectURL(url);
+          }}
+          onDeleteAccount={async () => {
+            const res = await fetch("/api/profile", { method: "DELETE" });
+            if (!res.ok) {
+              const errData = (await res.json().catch(() => ({}))) as { error?: string };
+              throw new Error(errData.error || "Failed to delete account data.");
+            }
+            await authClient.signOut();
+            router.replace("/signin");
+          }}
+        />
+      )}
+
+      {/* MODAL 3C: HELP & TOOLS MODAL */}
+      {helpToolModal && helpToolModal !== "guide" && helpToolModal !== "settings" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
           <div
             className={`bg-white rounded-3xl w-full p-6 sm:p-7 border border-neutral-200 shadow-2xl relative animate-in zoom-in-95 duration-200 ${
-              helpToolModal === "mobile" || helpToolModal === "whats-new"
-                ? "max-w-[680px]"
-                : "max-w-md"
+              helpToolModal === "whats-new" ? "max-w-[680px]" : "max-w-md"
             }`}
           >
             <button
@@ -3588,43 +3762,11 @@ export default function AppWorkspacePage() {
               </>
             )}
 
-            {helpToolModal === "guide" && (
-              <>
-                <h3 className="text-xl font-bold text-neutral-900 mb-2">Quick Guide</h3>
-                <p className="text-xs text-neutral-500 mb-5">
-                  Get started with LearnNova in three steps.
-                </p>
-                <div className="space-y-3.5 text-xs text-neutral-700">
-                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200/80">
-                    <span className="font-semibold text-neutral-900 block mb-1">1. Upload Any Material</span>
-                    <p className="text-neutral-500 text-[11px] leading-relaxed">
-                      Upload PDFs, DOCX/PPTX slides, paste YouTube lectures or URLs, or record live audio.
-                    </p>
-                  </div>
-                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200/80">
-                    <span className="font-semibold text-neutral-900 block mb-1">2. Grounded AI Tutor</span>
-                    <p className="text-neutral-500 text-[11px] leading-relaxed">
-                      Ask questions and receive instant explanations with clickable page citations.
-                    </p>
-                  </div>
-                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200/80">
-                    <span className="font-semibold text-neutral-900 block mb-1">3. Active Recall &amp; Quizzes</span>
-                    <p className="text-neutral-500 text-[11px] leading-relaxed">
-                      Switch between Reader, Summary, Notes, 3D Flashcards, and graded Practice Quizzes.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setHelpToolModal(null)}
-                  className="w-full mt-6 py-2.5 rounded-full bg-neutral-900 text-white text-xs font-semibold hover:bg-black transition-colors cursor-pointer"
-                >
-                  Got it
-                </button>
-              </>
-            )}
 
-            {(helpToolModal === "mobile" || helpToolModal === "whats-new") && (
+
+
+
+            {helpToolModal === "whats-new" && (
               <div>
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-600 text-[11px] font-semibold">
                   <span>New</span>

@@ -96,6 +96,13 @@ export function Navbar(props?: NavbarProps) {
                     >
                       YouTube Summarizer
                     </Link>
+                    <Link
+                      href="/mobile-app"
+                      onClick={() => setFeaturesOpen(false)}
+                      className="block w-full text-left px-3.5 py-2 rounded-xl text-[14px] text-neutral-700 hover:text-neutral-950 hover:bg-neutral-50 font-medium transition-colors cursor-pointer"
+                    >
+                      Mobile App
+                    </Link>
                   </div>
                 </div>
               )}
@@ -189,6 +196,13 @@ export function Navbar(props?: NavbarProps) {
                     className="hover:text-black py-1"
                   >
                     YouTube Summarizer
+                  </Link>
+                  <Link
+                    href="/mobile-app"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="hover:text-black py-1"
+                  >
+                    Mobile App
                   </Link>
                 </div>
               )}

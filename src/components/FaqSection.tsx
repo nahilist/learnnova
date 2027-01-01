@@ -3,10 +3,12 @@
 import React, { useState } from "react";
 import { Plus, X } from "lucide-react";
 
-export function FaqSection() {
-  const [openIndex, setOpenIndex] = useState<number | null>(null);
+export interface FaqItem {
+  question: string;
+  answer: string;
+}
 
-  const faqs = [
+const DEFAULT_FAQS: FaqItem[] = [
     {
       question: "What is LearnNova?",
       answer:
@@ -39,6 +41,9 @@ export function FaqSection() {
     },
   ];
 
+export function FaqSection({ items = DEFAULT_FAQS }: { items?: FaqItem[] }) {
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
+
   const toggle = (index: number) => {
     setOpenIndex(openIndex === index ? null : index);
   };
@@ -55,7 +60,7 @@ export function FaqSection() {
       {/* Accordion Container Box */}
       <div className="bg-[#f3f4f6] rounded-3xl sm:rounded-[36px] border border-neutral-200/90 p-5 sm:p-8 md:p-10 shadow-xs">
         <div className="divide-y divide-neutral-200/90">
-          {faqs.map((item, index) => {
+          {items.map((item, index) => {
             const isOpen = openIndex === index;
             return (
               <div key={index} className="py-5 sm:py-6 first:pt-2 last:pb-2">

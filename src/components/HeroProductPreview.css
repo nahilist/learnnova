@@ -12,7 +12,7 @@
   height: clamp(620px, 59vw, 760px);
   margin: 0 auto;
   padding-top: 24px;
-  perspective: 1700px;
+  perspective: 1100px;
   overflow: visible;
   isolation: isolate;
 }

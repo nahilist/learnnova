@@ -78,3 +78,13 @@
     grid-template-columns: 240px 1fr 340px;
   }
 }
+
+.learnnova-dark {
+  filter: invert(0.92) hue-rotate(180deg);
+}
+
+.learnnova-dark img,
+.learnnova-dark video,
+.learnnova-dark .no-dark-invert {
+  filter: invert(1) hue-rotate(180deg);
+}

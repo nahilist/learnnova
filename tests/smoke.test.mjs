@@ -10,6 +10,7 @@ describe("LearnNova Production Route & Asset Validation", () => {
     "src/app/page.tsx",
     "src/app/app/page.tsx",
     "src/app/content/[id]/page.tsx",
+    "src/app/mobile-app/page.tsx",
     "src/app/pricing/page.tsx",
     "src/app/signin/page.tsx",
     "src/app/blogs/page.tsx",
