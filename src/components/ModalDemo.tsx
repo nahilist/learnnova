@@ -14,13 +14,37 @@ interface ModalDemoProps {
 export function ModalDemo({ isOpen, onClose, title, subtitle }: ModalDemoProps) {
   const [email, setEmail] = useState("");
   const [joined, setJoined] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (email.trim()) {
+    const cleanEmail = email.trim();
+    if (!cleanEmail) return;
+
+    setIsSubmitting(true);
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: cleanEmail,
+          source: "pricing-waitlist",
+          planName: title,
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to join waitlist.");
+      }
       setJoined(true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to join waitlist.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -71,11 +95,15 @@ export function ModalDemo({ isOpen, onClose, title, subtitle }: ModalDemoProps) 
                 placeholder="Enter your email"
                 className="w-full px-4 py-3 rounded-2xl border border-neutral-200 text-sm focus:outline-none focus:border-neutral-900 text-neutral-900"
               />
+              {errorMsg && (
+                <p className="text-xs text-red-600 text-left">{errorMsg}</p>
+              )}
               <button
                 type="submit"
-                className="w-full py-3 px-6 rounded-full bg-neutral-950 hover:bg-neutral-800 text-white font-medium text-sm transition-all shadow-md active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+                disabled={isSubmitting}
+                className="w-full py-3 px-6 rounded-full bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white font-medium text-sm transition-all shadow-md active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
               >
-                <span>Notify Me</span>
+                <span>{isSubmitting ? "Saving..." : "Notify Me"}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>

@@ -68,5 +68,22 @@ class GeminiService:
             logger.error(f"Gemini generate_json error: {e}")
             raise RuntimeError(f"AI JSON generation failed: {str(e)}")
 
+    def transcribe_audio(self, audio_bytes: bytes, mime_type: str = "audio/webm") -> str:
+        if not self.is_configured():
+            raise ValueError("GEMINI_API_KEY is not configured in backend/.env")
+
+        try:
+            response = self.client.models.generate_content(
+                model=settings.GEMINI_MODEL,
+                contents=[
+                    "Transcribe this lecture audio accurately into clean paragraphs with punctuation.",
+                    types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
+                ],
+            )
+            return (response.text or "").strip()
+        except Exception as e:
+            logger.error(f"Gemini audio transcription error: {e}")
+            raise RuntimeError(f"Gemini audio transcription failed: {str(e)}")
+
 
 gemini_service = GeminiService()

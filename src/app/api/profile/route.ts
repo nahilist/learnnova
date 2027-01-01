@@ -45,17 +45,52 @@ export async function POST(request: NextRequest) {
     }
     const { user } = authCheck;
 
-    const body = await request.json();
-    const { preferences } = body;
+    const body = (await request.json()) as {
+      preferences?: Record<string, unknown>;
+      plan?: unknown;
+      billingCycle?: unknown;
+    };
 
-    const prefJson = JSON.stringify(preferences || {});
+    const patch: Record<string, unknown> = {};
+    if (body.preferences && typeof body.preferences === "object" && !Array.isArray(body.preferences)) {
+      for (const [k, v] of Object.entries(body.preferences)) {
+        if (k !== "plan" && k !== "billingCycle" && k !== "planUpdatedAt") {
+          patch[k] = v;
+        }
+      }
+    }
+
+    if (body.plan !== undefined) {
+      if (body.plan !== "free" && body.plan !== "pro" && body.plan !== "team") {
+        return NextResponse.json({ error: "Invalid plan selection." }, { status: 400 });
+      }
+      // shortcut: activates Monthly/Yearly plan directly in Postgres profiles.preferences without payment checkout; wire Stripe Checkout and webhook before live billing
+      patch.plan = body.plan;
+      if (body.plan === "free") {
+        patch.billingCycle = null;
+      } else {
+        if (body.billingCycle !== "monthly" && body.billingCycle !== "yearly") {
+          return NextResponse.json(
+            { error: "Please choose a monthly or yearly billing cycle." },
+            { status: 400 }
+          );
+        }
+        patch.billingCycle = body.billingCycle;
+      }
+      patch.planUpdatedAt = new Date().toISOString();
+    }
+
+    const patchJson = JSON.stringify(patch);
     await sql`
-      UPDATE profiles
-      SET preferences = ${prefJson}::jsonb, updated_at = NOW()
-      WHERE user_id = ${user.id}
+      INSERT INTO profiles (id, user_id, email, name, study_streak, preferences, last_active_date)
+      VALUES (${user.id}, ${user.id}, ${user.email}, ${user.name || null}, 1, ${patchJson}::jsonb, CURRENT_DATE)
+      ON CONFLICT (user_id) DO UPDATE
+      SET preferences = COALESCE(profiles.preferences, '{}'::jsonb) || ${patchJson}::jsonb,
+          updated_at = NOW()
     `;
 
-    return NextResponse.json({ success: true, preferences });
+    const usage = await getUserDailyUsage(user.id);
+    return NextResponse.json({ success: true, usage });
   } catch (error) {
     console.error("Profile POST error:", error);
     return NextResponse.json({ error: "Failed to update profile" }, { status: 500 });

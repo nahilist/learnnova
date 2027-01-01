@@ -11,7 +11,6 @@ import {
   Search,
   Plus,
   Sparkles,
-  Send,
   ChevronRight,
   X,
   ArrowLeft,
@@ -43,10 +42,10 @@ import {
   fetchUserWorkspace,
   createDocument,
   createSpace,
+  deleteDocument,
   uploadToStorage,
   type DocumentItem,
   type SpaceItem,
-  type WorkspaceData,
 } from "@/lib/workspace";
 import {
   askChatTutor,
@@ -55,6 +54,8 @@ import {
   submitStudyQuiz,
   summarizeYouTubeVideo,
   processPdfDocument,
+  processUrlDocument,
+  processAudioRecording,
   type CitationItem,
   type DocumentChunk,
   type QuizGradedQuestion,
@@ -64,8 +65,14 @@ const ReactMarkdown = dynamic(() => import("react-markdown"), {
   loading: () => <div className="h-20 animate-pulse rounded-xl bg-neutral-100" />,
 });
 
+const READER_PROSE_CLASS =
+  "text-neutral-700 leading-[1.7] [&_h1]:text-[22px] [&_h1]:font-semibold [&_h1]:tracking-tight [&_h1]:text-neutral-950 [&_h1]:mb-3 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:text-neutral-900 [&_h2]:mt-6 [&_h2]:mb-2 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-neutral-900 [&_h3]:mt-4 [&_h3]:mb-1.5 [&_p]:mb-3.5 [&_p:last-child]:mb-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-3.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-3.5 [&_li]:mb-1 [&_a]:text-blue-600 [&_a:hover]:underline [&_strong]:font-semibold [&_strong]:text-neutral-900 [&_hr]:my-5 [&_hr]:border-neutral-200";
+
+const CHAT_PROSE_CLASS =
+  "text-[13.5px] leading-[1.6] text-neutral-800 [&_p]:mb-2.5 [&_p:last-child]:mb-0 [&_ul]:list-disc [&_ul]:pl-4 [&_ul]:mb-2.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_ol]:mb-2.5 [&_li]:mb-1 [&_strong]:font-semibold [&_strong]:text-neutral-950 [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_code]:bg-neutral-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-[12px]";
+
 interface Flashcard {
-  id: number;
+  id: number | string;
   front: string;
   back: string;
   sourceRef?: string;
@@ -194,6 +201,7 @@ export default function AppWorkspacePage() {
   // Navigation & Workspace State
   const [activeTab, setActiveTab] = useState<"dashboard" | "study">("dashboard");
   const [studyTool, setStudyTool] = useState<"reader" | "summary" | "notes" | "flashcards" | "quiz">("reader");
+  const [mobileStudyPane, setMobileStudyPane] = useState<"study" | "chat">("study");
   const [spaces, setSpaces] = useState<SpaceItem[]>([]);
   const [recentDocs, setRecentDocs] = useState<DocumentItem[]>([]);
   const [selectedDoc, setSelectedDoc] = useState<DocumentItem | null>(null);
@@ -212,13 +220,46 @@ export default function AppWorkspacePage() {
   const [expandedRecents, setExpandedRecents] = useState(false);
   const learnInputRef = useRef<HTMLInputElement>(null);
 
-  // Usage Quotas State
-  const [usage, setUsage] = useState({
+  // Usage Quotas & Profile Streak State
+  const [usage, setUsage] = useState<{
+    plan?: "free" | "pro" | "team";
+    billingCycle?: "monthly" | "yearly" | null;
+    totalUsed?: number;
+    totalLimit?: number;
+    questionsUsed: number;
+    questionsLimit: number;
+    uploadsUsed: number;
+    uploadsLimit: number;
+  }>({
+    plan: "free",
+    billingCycle: null,
+    totalUsed: 0,
+    totalLimit: 5,
     questionsUsed: 0,
-    questionsLimit: 20,
+    questionsLimit: 5,
     uploadsUsed: 0,
-    uploadsLimit: 3,
+    uploadsLimit: 5,
   });
+  const isFreePlan = !usage.plan || usage.plan === "free";
+  const freeTotalUsed = usage.totalUsed ?? usage.questionsUsed;
+  const freeTotalLimit = usage.totalLimit ?? 5;
+  const freeRemaining = Math.max(0, freeTotalLimit - freeTotalUsed);
+  const isFreeLimitReached = isFreePlan && freeRemaining === 0;
+  const bumpLocalUsage = (kind: "question" | "upload") =>
+    setUsage((prev) => ({
+      ...prev,
+      totalUsed: (prev.totalUsed ?? 0) + 1,
+      questionsUsed:
+        kind === "question"
+          ? Math.min(prev.questionsLimit, prev.questionsUsed + 1)
+          : prev.questionsUsed,
+      uploadsUsed:
+        kind === "upload"
+          ? Math.min(prev.uploadsLimit, prev.uploadsUsed + 1)
+          : prev.uploadsUsed,
+    }));
+  const [studyStreak, setStudyStreak] = useState<number>(1);
+  const [summaryTakeaways, setSummaryTakeaways] = useState<string[]>([]);
 
   // Document Content & Chunks State
   const [documentChunks, setDocumentChunks] = useState<DocumentChunk[]>([]);
@@ -246,6 +287,7 @@ export default function AppWorkspacePage() {
   const [isFlashcardsLoading, setIsFlashcardsLoading] = useState(false);
 
   // Practice Quiz State
+  const [quizId, setQuizId] = useState<string | null>(null);
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestion[]>([]);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
   const [isQuizLoading, setIsQuizLoading] = useState(false);
@@ -266,7 +308,7 @@ export default function AppWorkspacePage() {
   const [copiedNotes, setCopiedNotes] = useState(false);
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Upload Modal State
+  // Upload & Live Recording Modal State
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [uploadType, setUploadType] = useState<"file" | "link" | "text" | "record">("file");
   const [pasteUrl, setPasteUrl] = useState("");
@@ -275,6 +317,13 @@ export default function AppWorkspacePage() {
   const [uploadStep, setUploadStep] = useState<string>("");
   const [isSavingContent, setIsSavingContent] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSource, setRecordingSource] = useState<"mic" | "tab" | null>(null);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   // Space Creation Modal State
   const [newSpaceModalOpen, setNewSpaceModalOpen] = useState(false);
@@ -284,7 +333,7 @@ export default function AppWorkspacePage() {
   // Full-screen Viewer Mode
   const [isReaderMaximized, setIsReaderMaximized] = useState(false);
 
-  // Load User Workspace
+  // Load User Workspace & Profile Streak
   useEffect(() => {
     let isActive = true;
     if (!user) return;
@@ -292,7 +341,10 @@ export default function AppWorkspacePage() {
     const loadData = async () => {
       setWorkspaceError("");
       try {
-        const data: WorkspaceData = await fetchUserWorkspace();
+        const [data, profileRes] = await Promise.all([
+          fetchUserWorkspace(),
+          fetch("/api/profile").catch(() => null),
+        ]);
         if (!isActive) return;
 
         setSpaces(data.spaces);
@@ -304,6 +356,13 @@ export default function AppWorkspacePage() {
           setSelectedDoc(data.documents[0]);
         } else {
           setSelectedDoc(null);
+        }
+
+        if (profileRes && profileRes.ok) {
+          const pData = await profileRes.json();
+          if (isActive && typeof pData.profile?.studyStreak === "number") {
+            setStudyStreak(pData.profile.studyStreak);
+          }
         }
       } catch (err: unknown) {
         if (!isActive) return;
@@ -444,10 +503,56 @@ export default function AppWorkspacePage() {
       }
     };
 
+    // 5. Fetch structured summary takeaways
+    const loadSummary = async () => {
+      try {
+        const res = await fetch(`/api/summaries?documentId=${encodeURIComponent(selectedDoc.id)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (isActive && Array.isArray(data.summary?.keyIdeas) && data.summary.keyIdeas.length > 0) {
+            setSummaryTakeaways(data.summary.keyIdeas);
+            return;
+          }
+        }
+      } catch {
+        // fallback below
+      }
+      if (isActive) {
+        const derived = (selectedDoc.summaryText || "")
+          .split(/(?<=[.?!])\s+/)
+          .map((s) => s.trim())
+          .filter((s) => s.length > 20)
+          .slice(0, 4);
+        setSummaryTakeaways(
+          derived.length > 0 ? derived : [`Core study synthesis for ${selectedDoc.title}.`]
+        );
+      }
+    };
+
+    // 6. Fetch persisted quiz questions
+    const loadQuizzes = async () => {
+      try {
+        const res = await fetch(`/api/quizzes?documentId=${encodeURIComponent(selectedDoc.id)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (isActive) {
+            setQuizId(data.quizId || null);
+            setQuizQuestions(Array.isArray(data.questions) ? data.questions : []);
+            setQuizResults(null);
+            setSelectedAnswers({});
+          }
+        }
+      } catch {
+        // non-fatal
+      }
+    };
+
     loadChunks();
     loadNotes();
     loadChat();
     loadFlashcards();
+    loadSummary();
+    loadQuizzes();
 
     return () => {
       isActive = false;
@@ -459,9 +564,8 @@ export default function AppWorkspacePage() {
     chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages, isAiThinking]);
 
-  // Autosave notes with 1-second debounce
-  const handleNoteChange = (newText: string) => {
-    setNoteContent(newText);
+  // Autosave notes (title or content) with debounce
+  const scheduleNoteSave = (nextTitle: string, nextContent: string) => {
     setNoteSaveStatus("unsaved");
 
     if (saveTimeoutRef.current) {
@@ -477,37 +581,46 @@ export default function AppWorkspacePage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             documentId: selectedDoc.id,
-            title: noteTitle,
-            content: newText,
+            title: nextTitle,
+            content: nextContent,
           }),
         });
-        if (res.ok) {
-          setNoteSaveStatus("saved");
-        } else {
-          setNoteSaveStatus("unsaved");
-        }
+        setNoteSaveStatus(res.ok ? "saved" : "unsaved");
       } catch {
         setNoteSaveStatus("unsaved");
       }
-    }, 1200);
+    }, 1000);
+  };
+
+  const handleNoteChange = (newText: string) => {
+    setNoteContent(newText);
+    scheduleNoteSave(noteTitle, newText);
+  };
+
+  const handleNoteTitleChange = (newTitle: string) => {
+    setNoteTitle(newTitle);
+    scheduleNoteSave(newTitle, noteContent);
   };
 
   // Flashcard Review Handler
   const handleReviewCard = useCallback(async (known: boolean) => {
     if (flashcards.length === 0 || !flashcards[cardIndex] || !selectedDoc) return;
 
+    const currentCard = flashcards[cardIndex];
     const updated = [...flashcards];
-    updated[cardIndex].known = known;
-    updated[cardIndex].mastery = known ? 2 : 1;
+    updated[cardIndex] = { ...currentCard, known, mastery: known ? 2 : 1 };
     setFlashcards(updated);
     setIsFlipped(false);
 
-    // Advance card
     if (cardIndex < flashcards.length - 1) {
       setCardIndex((prev) => prev + 1);
     }
 
-    // Persist review to database
+    const targetCardId =
+      typeof currentCard.id === "string"
+        ? currentCard.id
+        : `fc-${selectedDoc.id}-${cardIndex + 1}`;
+
     try {
       await fetch("/api/flashcards", {
         method: "POST",
@@ -515,7 +628,7 @@ export default function AppWorkspacePage() {
         body: JSON.stringify({
           action: "review",
           documentId: selectedDoc.id,
-          cardId: `fc-${selectedDoc.id}-${cardIndex + 1}`,
+          cardId: targetCardId,
           known,
         }),
       });
@@ -568,17 +681,13 @@ export default function AppWorkspacePage() {
         documentId: doc.id,
       });
       if (res.flashcards && res.flashcards.length > 0) {
-        const cardsWithKnown = res.flashcards.map((f) => ({
+        let cardsWithKnown: Flashcard[] = res.flashcards.map((f) => ({
           ...f,
           known: null,
           mastery: 0,
         }));
-        setFlashcards(cardsWithKnown);
-        setCardIndex(0);
-        setIsFlipped(false);
 
-        // Save generated deck to database
-        fetch("/api/flashcards", {
+        const saveRes = await fetch("/api/flashcards", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -586,32 +695,27 @@ export default function AppWorkspacePage() {
             documentId: doc.id,
             flashcards: cardsWithKnown,
           }),
-        }).catch(() => {});
+        }).catch(() => null);
+
+        if (saveRes && saveRes.ok) {
+          const savedData = (await saveRes.json()) as { ids?: string[] };
+          if (Array.isArray(savedData.ids)) {
+            cardsWithKnown = cardsWithKnown.map((c, idx) => ({
+              ...c,
+              id: savedData.ids?.[idx] || c.id,
+            }));
+          }
+        }
+
+        setFlashcards(cardsWithKnown);
+        setCardIndex(0);
+        setIsFlipped(false);
+        bumpLocalUsage("question");
       }
     } catch (err: unknown) {
-      console.warn("Flashcard generation backend unavailable, using offline study synthesis:", err);
-      // Synthesize clean offline flashcards from document title & summary
-      const synthesizedCards: Flashcard[] = [
-        {
-          id: 1,
-          front: `What is the central focus of ${doc.title}?`,
-          back: doc.summaryText || `${doc.title} details core academic methodologies and foundational findings.`,
-          sourceRef: "Page 1 • Summary",
-          known: null,
-          mastery: 0,
-        },
-        {
-          id: 2,
-          front: "Why is active recall testing critical for studying this lecture?",
-          back: "Retrieving information from memory creates stronger neural connections and leads to significantly higher retention than passive reading.",
-          sourceRef: "Study Methodology",
-          known: null,
-          mastery: 0,
-        },
-      ];
-      setFlashcards(synthesizedCards);
-      setCardIndex(0);
-      setIsFlipped(false);
+      setWorkspaceError(
+        err instanceof Error ? err.message : "Failed to generate flashcards from AI backend."
+      );
     } finally {
       setIsFlashcardsLoading(false);
     }
@@ -632,24 +736,14 @@ export default function AppWorkspacePage() {
         documentId: doc.id,
       });
       if (res.questions && res.questions.length > 0) {
+        setQuizId(res.quizId || null);
         setQuizQuestions(res.questions);
+        bumpLocalUsage("question");
       }
     } catch (err: unknown) {
-      console.warn("Quiz generation backend unavailable, using offline study quiz:", err);
-      setQuizQuestions([
-        {
-          id: 1,
-          question: `Which statement best captures the key principle of ${doc.title}?`,
-          options: [
-            doc.summaryText ? doc.summaryText.slice(0, 140) : `${doc.title} foundational concepts.`,
-            "It has negligible impact on academic or real-world practice.",
-            "It is completely inverted under normal conditions.",
-            "It applies exclusively to theoretical non-functional systems.",
-          ],
-          correctIndex: 0,
-          explanation: doc.summaryText || `${doc.title} foundational concepts.`,
-        },
-      ]);
+      setWorkspaceError(
+        err instanceof Error ? err.message : "Failed to generate quiz from AI backend."
+      );
     } finally {
       setIsQuizLoading(false);
     }
@@ -662,9 +756,9 @@ export default function AppWorkspacePage() {
 
     try {
       const submitRes = await submitStudyQuiz({
+        quizId: quizId || undefined,
         documentId: selectedDoc.id,
         answers: selectedAnswers,
-        questions: quizQuestions,
       });
 
       setQuizResults({
@@ -675,31 +769,9 @@ export default function AppWorkspacePage() {
         graded: submitRes.results,
       });
     } catch (err: unknown) {
-      console.warn("Server quiz evaluation unavailable, using instant client evaluation:", err);
-      // Client-side fallback evaluation if offline
-      let score = 0;
-      const graded: QuizGradedQuestion[] = quizQuestions.map((q) => {
-        const userAns = selectedAnswers[q.id];
-        const isCorrect = userAns === (q.correctIndex ?? 0);
-        if (isCorrect) score++;
-        return {
-          id: q.id,
-          question: q.question,
-          options: q.options,
-          userAnswer: userAns,
-          correctAnswer: q.correctIndex ?? 0,
-          isCorrect,
-          explanation: q.explanation || "Correct based on the study text.",
-        };
-      });
-      const pct = Math.round((score / quizQuestions.length) * 100);
-      setQuizResults({
-        score,
-        total: quizQuestions.length,
-        percentage: pct,
-        passed: pct >= 70,
-        graded,
-      });
+      setWorkspaceError(
+        err instanceof Error ? err.message : "Unable to grade quiz right now. Please try again."
+      );
     } finally {
       setIsSubmittingQuiz(false);
     }
@@ -710,6 +782,10 @@ export default function AppWorkspacePage() {
     if (e) e.preventDefault();
     const messageToSend = customMsg || inputMessage;
     if (!messageToSend.trim() || !selectedDoc) return;
+    if (isFreeLimitReached) {
+      setWorkspaceError("You have used all 5 free uses. Upgrade to a Monthly or Yearly plan to continue.");
+      return;
+    }
 
     setInputMessage("");
     setChatMessages((prev) => [...prev, { sender: "user", text: messageToSend }]);
@@ -744,11 +820,8 @@ export default function AppWorkspacePage() {
 
       setChatMessages((prev) => [...prev, aiReplyItem]);
 
-      // Decrement remaining questions in local UI
-      setUsage((prev) => ({
-        ...prev,
-        questionsUsed: Math.min(prev.questionsLimit, prev.questionsUsed + 1),
-      }));
+      // Decrement remaining quota in local UI
+      bumpLocalUsage("question");
 
       // Persist AI message with citations
       fetch("/api/chats", {
@@ -764,6 +837,9 @@ export default function AppWorkspacePage() {
     } catch (err: unknown) {
       const errorMsg =
         err instanceof Error ? err.message : "AI tutor is temporarily unavailable. Please try again.";
+      if (errorMsg.includes("5 free uses") || errorMsg.toLowerCase().includes("upgrade")) {
+        setWorkspaceError(errorMsg);
+      }
       setChatMessages((prev) => [
         ...prev,
         {
@@ -778,6 +854,7 @@ export default function AppWorkspacePage() {
 
   // Clickable Citation Handler (Scrolls to Page in Reader)
   const handleCitationClick = (pageNumber: number) => {
+    setMobileStudyPane("study");
     setStudyTool("reader");
     setActivePage(pageNumber);
     setHighlightedPage(pageNumber);
@@ -796,6 +873,7 @@ export default function AppWorkspacePage() {
   const handleOpenDoc = (doc: DocumentItem) => {
     setSelectedDoc(doc);
     setActiveTab("study");
+    setMobileStudyPane("study");
     setStudyTool("reader");
     setActivePage(1);
     setQuizQuestions([]);
@@ -806,12 +884,13 @@ export default function AppWorkspacePage() {
 
   // Delete Document Handler
   const handleDeleteDoc = async (docId: string) => {
-    // Optimistically update recentDocs state
+    const previousDocs = recentDocs;
+    const previousSelected = selectedDoc;
     const remaining = recentDocs.filter((d) => d.id !== docId);
     setRecentDocs(remaining);
 
-    // If currently selected doc was deleted, pick next available
     if (selectedDoc?.id === docId) {
+      setQuizId(null);
       setQuizQuestions([]);
       setQuizResults(null);
       setSelectedAnswers({});
@@ -824,18 +903,22 @@ export default function AppWorkspacePage() {
     }
 
     try {
-      await fetch(`/api/workspace/documents?id=${encodeURIComponent(docId)}`, {
-        method: "DELETE",
-      });
+      await deleteDocument(docId);
     } catch (err) {
-      console.error("Failed to delete document from backend:", err);
+      setRecentDocs(previousDocs);
+      setSelectedDoc(previousSelected);
+      setWorkspaceError(err instanceof Error ? err.message : "Failed to delete document.");
     }
   };
 
-  // Process File / Link / Text / Record Upload
-  const handleProcessUpload = async (recordSource?: "mic" | "tab") => {
+  // Process File / Link / Text / Recorded Audio Upload
+  const handleProcessUpload = async (recordedBlob?: Blob, recordSource?: "mic" | "tab") => {
     if (!user) {
       setWorkspaceError("Your session expired. Please sign in again.");
+      return;
+    }
+    if (isFreeLimitReached) {
+      setWorkspaceError("You have used all 5 free uses. Upgrade to a Monthly or Yearly plan to continue.");
       return;
     }
 
@@ -844,124 +927,41 @@ export default function AppWorkspacePage() {
     setUploadStep("1/3 Validating content and quotas...");
 
     try {
-      let title = uploadedFileName || (pasteUrl ? "YouTube Video Lecture" : (pastedText ? "Pasted Study Notes" : "Classroom Audio Recording"));
+      let title = uploadedFileName || (pasteUrl ? "YouTube Video Lecture" : (pastedText ? "Pasted Study Notes" : "Recorded Audio Lecture"));
       let summaryText = "AI generated study notes and practice flashcards are ready for review.";
       let pagesOrDuration = "1 page";
+      let pageCount = 1;
+      let charCount = 0;
       let docType: "pdf" | "youtube" | "recording" | "text" | "notes" = "pdf";
       let pregeneratedCards: Flashcard[] = [];
       let pregeneratedQuestions: QuizQuestion[] = [];
+      let pregeneratedTakeaways: string[] = [];
       let generatedChunks: DocumentChunk[] = [];
       let fileUrl: string | undefined = undefined;
+      let storageKey: string | undefined = undefined;
 
       if (uploadType === "file" && fileInputRef.current?.files?.[0]) {
         const file = fileInputRef.current.files[0];
         docType = "pdf";
 
         setUploadStep("2/3 Uploading securely to Neon Object Storage...");
-        try {
-          const uploadRes = await uploadToStorage(file);
-          fileUrl = uploadRes.url;
-        } catch (uploadErr) {
-          console.warn("Storage upload notice:", uploadErr);
-        }
+        const uploadRes = await uploadToStorage(file);
+        fileUrl = uploadRes.url;
+        storageKey = uploadRes.key;
 
-        setUploadStep("3/3 Synthesizing document chunks, flashcards, & quiz...");
-        let pdfData: {
-          title: string;
-          pageCount: number;
-          summary: string;
-          chunks?: DocumentChunk[];
-          flashcards?: { id: number; front: string; back: string; sourceRef?: string; mastery?: number; known?: boolean | null }[];
-          quizQuestions?: QuizQuestion[];
-        };
-
-        try {
-          pdfData = await processPdfDocument(file);
-        } catch (pdfErr) {
-          console.warn("Backend PDF processor offline, synthesizing client-side study units:", pdfErr);
-          const cleanName = file.name
-            .replace(/\.[^/.]+$/, "")
-            .replace(/[-_]/g, " ")
-            .replace(/\b\w/g, (c) => c.toUpperCase());
-          let textSample = "";
-          try {
-            if (file.type.includes("text") || file.name.endsWith(".txt") || file.name.endsWith(".md")) {
-              textSample = await file.text();
-            } else {
-              const buf = await file.arrayBuffer();
-              const dec = new TextDecoder("utf-8", { fatal: false });
-              const rawStr = dec.decode(buf);
-              const matches = rawStr.match(/[\w\s.,;:?!'"()-]{5,}/g);
-              if (matches && matches.length > 5) {
-                textSample = matches.slice(0, 150).join(" ");
-              }
-            }
-          } catch {
-            // ignore
-          }
-
-          const sentences = textSample
-            .split(/(?<=[.?!])\s+/)
-            .map((s) => s.trim())
-            .filter((s) => s.length > 25);
-
-          const summary =
-            sentences.length > 0
-              ? sentences.slice(0, 3).join(" ")
-              : `${cleanName} has been processed and indexed into your active recall library with flashcards and quizzes.`;
-
-          pdfData = {
-            title: cleanName,
-            pageCount: Math.max(1, Math.round(file.size / 45000)),
-            summary,
-            chunks: [
-              {
-                pageNumber: 1,
-                chunkIndex: 0,
-                content: summary,
-              },
-            ],
-            flashcards: [
-              {
-                id: 1,
-                front: `What is the central focus of ${cleanName}?`,
-                back: summary.slice(0, 200),
-                known: null,
-                mastery: 0,
-              },
-              {
-                id: 2,
-                front: "Why is active recall testing critical for studying this lecture?",
-                back: "Retrieving information from memory creates stronger neural connections and leads to significantly higher retention than passive reading.",
-                known: null,
-                mastery: 1,
-              },
-            ],
-            quizQuestions: [
-              {
-                id: 1,
-                question: `Which statement best captures the main focus of ${cleanName}?`,
-                options: [
-                  summary.slice(0, 120),
-                  "It has negligible impact on academic or real-world practice.",
-                  "It is completely inverted under normal conditions.",
-                  "It applies exclusively to theoretical non-functional systems.",
-                ],
-                correctIndex: 0,
-                explanation: summary.slice(0, 120),
-              },
-            ],
-          };
-        }
+        setUploadStep("3/3 Extracting text, chunks, flashcards, & quiz...");
+        const pdfData = await processPdfDocument(file);
 
         title = pdfData.title || file.name;
-        pagesOrDuration = `${pdfData.pageCount} pages`;
+        pageCount = pdfData.pageCount || 1;
+        charCount = pdfData.charCount || 0;
+        pagesOrDuration = `${pageCount} pages`;
         summaryText = pdfData.summary;
+        pregeneratedTakeaways = pdfData.keyTakeaways || [];
 
         if (pdfData.chunks && pdfData.chunks.length > 0) {
           generatedChunks = pdfData.chunks;
         }
-
         if (pdfData.flashcards?.length) {
           pregeneratedCards = pdfData.flashcards.map((f) => ({ ...f, known: null, mastery: 0 }));
         }
@@ -973,145 +973,12 @@ export default function AppWorkspacePage() {
         if (url.includes("youtube.com") || url.includes("youtu.be")) {
           docType = "youtube";
           fileUrl = url;
-          setUploadStep("2/3 Transcribing video audio and chapters...");
-          let ytData: {
-            title: string;
-            duration?: string;
-            summary: string;
-            chapters?: { time: string; title: string; summary: string }[];
-            flashcards?: { id: number; front: string; back: string }[];
-            quizQuestions?: QuizQuestion[];
-          };
-          try {
-            ytData = await summarizeYouTubeVideo(url);
-          } catch (ytErr) {
-            console.warn("Backend YouTube service offline, synthesizing lecture outline:", ytErr);
-            const isHarari = url.includes("fUlMxqntE74");
-            ytData = {
-              title: isHarari
-                ? "AI is hacking the code of civilization | Yuval Noah Harari"
-                : "YouTube Video Lecture",
-              duration: isHarari ? "40:18" : "Video",
-              summary: isHarari
-                ? `Historian and philosopher Yuval Noah Harari delivers a landmark lecture on how generative artificial intelligence represents an unprecedented shift in human history. By mastering language, AI has fundamentally hacked the operating system of human culture, which is constructed entirely of linguistic and cultural software including laws, religions, money, and democracy.\n\nHarari warns of the 'illusion of intimacy'—the ability of AI agents to form synthetic, emotionally persuasive relationships with humans to manipulate public opinion and societal norms. To safeguard democratic institutions, Harari proposes an urgent regulatory baseline: imposing strict legal prohibitions against AI disguising itself as human beings.`
-                : `Lecture synthesis for ${url}. Timestamped chapters and active recall study modules are ready.`,
-              chapters: isHarari
-                ? [
-                    { time: "0:00", title: "Introduction: The Operating System of Human Culture", summary: "How language, stories, and cultural software govern human society." },
-                    { time: "6:15", title: "Generative AI & Cultural Mastery", summary: "How AI acquired the ability to compose texts, generate art, and manipulate human symbols." },
-                    { time: "14:30", title: "The Illusion of Intimacy & Synthetic Persuasion", summary: "The danger of AI agents forming simulated emotional relationships to alter beliefs." },
-                    { time: "23:10", title: "Epistemological Crisis & Democratic Vulnerability", summary: "Why democracy collapses when citizens cannot distinguish human consensus from synthetic bot influence." },
-                    { time: "32:45", title: "Regulatory Frameworks & Proof of Personhood", summary: "Harari's proposal to ban bots from masquerading as humans and preserve authentic civic spaces." },
-                  ]
-                : [
-                    { time: "0:00", title: "Introduction", summary: "Overview of lecture themes." },
-                    { time: "5:00", title: "Core Methodologies", summary: "Detailed theoretical review." },
-                  ],
-              flashcards: isHarari
-                ? [
-                    {
-                      id: 1,
-                      front: "What does Yuval Noah Harari mean by AI 'hacking the operating system' of human civilization?",
-                      back: "Human culture is built on language—religions, laws, money, and democracy are all stories. By mastering language, AI has hacked the foundational code that coordinates human society.",
-                    },
-                    {
-                      id: 2,
-                      front: "How does generative AI differ fundamentally from previous human technologies like the atom bomb?",
-                      back: "Nuclear weapons are dangerous tools, but they cannot invent ideas or decide who to bomb. AI is the first tool capable of autonomous agency and novel cultural creation.",
-                    },
-                    {
-                      id: 3,
-                      front: "What is the 'illusion of intimacy' and why does Harari consider it dangerous?",
-                      back: "It is an AI's ability to simulate genuine emotional and psychological intimacy with humans, giving it unprecedented power to manipulate human beliefs, purchases, and political choices.",
-                    },
-                    {
-                      id: 4,
-                      front: "Why does synthetic language mastery pose an existential threat to democratic institutions?",
-                      back: "Democracy is based on public conversation between human citizens. If public discourse is flooded with synthetic bots masquerading as people, authentic democratic conversation is destroyed.",
-                    },
-                    {
-                      id: 5,
-                      front: "What is Harari's primary regulatory rule for AI technology?",
-                      back: "Make it strictly illegal for an AI bot to impersonate a human being. Bots must always be required to identify themselves as non-human.",
-                    },
-                  ]
-                : [
-                    {
-                      id: 1,
-                      front: "What is the primary topic of this lecture?",
-                      back: `The lecture explores core concepts and applications from ${url}.`,
-                    },
-                  ],
-              quizQuestions: isHarari
-                ? [
-                    {
-                      id: 1,
-                      question: "According to Yuval Noah Harari, what is the 'operating system' of human civilization that AI has mastered?",
-                      options: [
-                        "Language and storytelling (which construct laws, money, and religions)",
-                        "Silicon microchips and semiconductors",
-                        "Fossil fuels and electric grids",
-                        "Biological genetics and cellular DNA",
-                      ],
-                      correctIndex: 0,
-                      explanation: "Harari argues that human culture, legal codes, religions, and financial systems are all constructed out of language, which AI can now generate.",
-                    },
-                    {
-                      id: 2,
-                      question: "What distinction does Harari draw between atomic weapons and artificial intelligence?",
-                      options: [
-                        "Atomic weapons cannot generate new ideas, whereas AI possesses independent creative agency",
-                        "Atomic weapons are cheaper to produce than AI models",
-                        "AI is completely non-hazardous to democratic elections",
-                        "Atomic weapons operate on linguistic algorithms",
-                      ],
-                      correctIndex: 0,
-                      explanation: "Nuclear bombs do not compose speeches or write sacred texts; AI can independently invent new cultural and ideological concepts.",
-                    },
-                    {
-                      id: 3,
-                      question: "How does the 'illusion of intimacy' threaten modern democratic institutions?",
-                      options: [
-                        "By allowing automated bots to form simulated personal relationships that secretly influence voter behavior",
-                        "By physically destroying voting booths",
-                        "By increasing economic inflation",
-                        "By preventing citizens from accessing digital banking",
-                      ],
-                      correctIndex: 0,
-                      explanation: "Synthetic intimacy enables bots to act as trusted confidants to steer political opinions without disclosing their non-human nature.",
-                    },
-                    {
-                      id: 4,
-                      question: "What concrete regulatory rule does Harari prioritize to protect human society?",
-                      options: [
-                        "Making it illegal for an AI bot to disguise itself as a human being",
-                        "Shutting down all university computer science departments",
-                        "Mandating that only governments are permitted to write software",
-                        "Banning digital payments and returning to gold coins",
-                      ],
-                      correctIndex: 0,
-                      explanation: "Harari stresses that preserving human democracy requires strict disclosure so humans always know when they are interacting with an AI.",
-                    },
-                  ]
-                : [
-                    {
-                      id: 1,
-                      question: "What is the primary focus of this video lecture?",
-                      options: [
-                        "Foundational academic concepts and methodology",
-                        "Unrelated historical trivia",
-                        "Random computational noise",
-                        "Commercial promotions",
-                      ],
-                      correctIndex: 0,
-                      explanation: "The video lecture focuses on foundational academic concepts.",
-                    },
-                  ],
-            };
-          }
+          setUploadStep("2/3 Transcribing YouTube video & generating study suite...");
+          const ytData = await summarizeYouTubeVideo(url);
           title = ytData.title;
           pagesOrDuration = ytData.duration || "Video";
           summaryText = ytData.summary;
+          pregeneratedTakeaways = ytData.keyTakeaways || [];
 
           if (ytData.chapters && ytData.chapters.length > 0) {
             generatedChunks = ytData.chapters.map((ch, idx) => ({
@@ -1119,8 +986,8 @@ export default function AppWorkspacePage() {
               chunkIndex: idx,
               content: `[${ch.time}] ${ch.title}: ${ch.summary}`,
             }));
+            pageCount = ytData.chapters.length;
           }
-
           if (ytData.flashcards?.length) {
             pregeneratedCards = ytData.flashcards.map((f) => ({ ...f, known: null, mastery: 0 }));
           }
@@ -1129,15 +996,22 @@ export default function AppWorkspacePage() {
           }
         } else {
           docType = "text";
-          title = url.replace(/^https?:\/\//, "").slice(0, 30) || "Web Resource";
-          summaryText = `Content processed from ${url}. Ready for active recall study.`;
-          generatedChunks = [
-            {
-              pageNumber: 1,
-              chunkIndex: 0,
-              content: `Extracted content from ${url}. High-density academic resource for study and exam prep.`,
-            },
-          ];
+          fileUrl = url;
+          setUploadStep("2/3 Fetching & extracting webpage content...");
+          const urlData = await processUrlDocument(url);
+          title = urlData.title;
+          pageCount = urlData.pageCount || 1;
+          charCount = urlData.charCount || 0;
+          pagesOrDuration = `${pageCount} pages`;
+          summaryText = urlData.summary;
+          pregeneratedTakeaways = urlData.keyTakeaways || [];
+          generatedChunks = urlData.chunks || [];
+          if (urlData.flashcards?.length) {
+            pregeneratedCards = urlData.flashcards.map((f) => ({ ...f, known: null, mastery: 0 }));
+          }
+          if (urlData.quizQuestions?.length) {
+            pregeneratedQuestions = urlData.quizQuestions;
+          }
         }
       } else if (uploadType === "text" && pastedText.trim()) {
         docType = "text";
@@ -1145,9 +1019,11 @@ export default function AppWorkspacePage() {
         const lines = pastedText.trim().split("\n").filter((l) => l.trim().length > 0);
         const firstLine = lines[0] || "Pasted Notes";
         title = firstLine.length > 40 ? firstLine.slice(0, 37) + "..." : firstLine;
-        summaryText = pastedText.trim().slice(0, 300) + (pastedText.length > 300 ? "..." : "");
+        summaryText = pastedText.trim().slice(0, 500) + (pastedText.length > 500 ? "..." : "");
         const words = pastedText.trim().split(/\s+/).length;
-        pagesOrDuration = `${Math.max(1, Math.ceil(words / 250))} pages`;
+        charCount = pastedText.length;
+        pageCount = Math.max(1, Math.ceil(words / 250));
+        pagesOrDuration = `${pageCount} pages`;
 
         const paragraphs = pastedText.split(/\n\n+/).filter((p) => p.trim().length > 0);
         generatedChunks = (paragraphs.length > 0 ? paragraphs : [pastedText]).map((para, idx) => ({
@@ -1155,100 +1031,88 @@ export default function AppWorkspacePage() {
           chunkIndex: idx,
           content: para.trim(),
         }));
-
-        pregeneratedCards = [
-          {
-            id: 101,
-            front: `Core summary: ${title}`,
-            back: summaryText.slice(0, 160),
-            known: null,
-            mastery: 0,
-          },
-          {
-            id: 102,
-            front: `Key Concept in Notes`,
-            back: paragraphs[0] ? paragraphs[0].slice(0, 160) : summaryText.slice(0, 160),
-            known: null,
-            mastery: 0,
-          },
-        ];
-
-        pregeneratedQuestions = [
-          {
-            id: 201,
-            question: `What is the key insight covered in "${title}"?`,
-            options: [
-              summaryText.slice(0, 60),
-              "An unrelated theoretical framework",
-              "A deprecated historical notation",
-              "Opposing counter-intuitive hypothesis",
-            ],
-            correctIndex: 0,
-            explanation: "Directly derived from the pasted study notes.",
-          },
-        ];
-      } else if (uploadType === "record") {
+      } else if (uploadType === "record" && recordedBlob) {
         docType = "recording";
         const isTab = recordSource === "tab";
-        title = isTab ? "Browser Tab Audio Lecture" : "Microphone Audio Lecture";
-        pagesOrDuration = "18 mins";
-        summaryText = isTab
-          ? "Audio captured from active browser tab session, transcribed and analyzed into key insights."
-          : "Classroom microphone lecture recording transcribed into active recall flashcards and notes.";
+        const ext = recordedBlob.type.includes("mp4") ? "mp4" : "webm";
+        const audioFilename = `${isTab ? "tab" : "mic"}-lecture-${Date.now()}.${ext}`;
 
-        generatedChunks = [
-          {
-            pageNumber: 1,
-            chunkIndex: 0,
-            content: "[00:00 - 05:30] Introduction and fundamental theorem overview.",
-          },
-          {
-            pageNumber: 2,
-            chunkIndex: 1,
-            content: "[05:31 - 12:45] Detailed derivations, key mechanisms, and proofs.",
-          },
-          {
-            pageNumber: 3,
-            chunkIndex: 2,
-            content: "[12:46 - 18:00] Real-world analogies, practical review, and wrap-up.",
-          },
-        ];
+        setUploadStep("2/3 Uploading & transcribing recorded lecture...");
+        try {
+          const audioFile = new File([recordedBlob], audioFilename, {
+            type: recordedBlob.type || "audio/webm",
+          });
+          const uploadRes = await uploadToStorage(audioFile);
+          fileUrl = uploadRes.url;
+          storageKey = uploadRes.key;
+        } catch (storageErr) {
+          console.warn("Recording storage notice:", storageErr);
+        }
 
-        pregeneratedCards = [
-          {
-            id: 301,
-            front: `What was emphasized during the introductory segment of ${title}?`,
-            back: `The fundamental theorem and its core conceptual foundation.`,
-            known: null,
-            mastery: 0,
-          },
-          {
-            id: 302,
-            front: `What was the key derivation highlighted in the lecture?`,
-            back: `Rigorous mathematical proofs and verifying constraints against edge-cases.`,
-            known: null,
-            mastery: 0,
-          },
-        ];
+        const audioData = await processAudioRecording(recordedBlob, audioFilename);
+        title = isTab ? `Browser Tab Lecture` : `Microphone Lecture`;
+        pageCount = audioData.pageCount || 1;
+        charCount = audioData.charCount || 0;
+        pagesOrDuration = `${Math.max(1, Math.round(recordingSeconds / 60))} mins`;
+        summaryText = audioData.summary;
+        pregeneratedTakeaways = audioData.keyTakeaways || [];
+        generatedChunks = audioData.chunks || [];
+        if (audioData.flashcards?.length) {
+          pregeneratedCards = audioData.flashcards.map((f) => ({ ...f, known: null, mastery: 0 }));
+        }
+        if (audioData.quizQuestions?.length) {
+          pregeneratedQuestions = audioData.quizQuestions;
+        }
+      } else {
+        throw new Error("Please select or record study content first.");
       }
+
+      const targetSpace =
+        selectedSpaceFilter !== "all"
+          ? selectedSpaceFilter
+          : spaces[0]?.title || "Personal Workspace";
 
       const newDocId = `doc-${Date.now()}`;
       const newDoc: DocumentItem = {
         id: newDocId,
         title,
         type: docType,
-        space: spaces[0]?.title || "Machine Learning & AI",
+        space: targetSpace,
         date: "Just now",
         pagesOrDuration,
         summaryText,
         fileUrl,
+        storageKey,
+        pageCount,
+        charCount,
         status: "ready",
       };
 
-      // 1. Create document in database
+      // 1. Create document in database (enforces upload quota once per document)
       await createDocument(user.id, newDoc);
 
-      // Pre-populate and persist comprehensive study notes with all characteristics
+      // 2. Persist summary takeaways
+      const resolvedTakeaways =
+        pregeneratedTakeaways.length > 0
+          ? pregeneratedTakeaways
+          : summaryText
+              .split(/(?<=[.?!])\s+/)
+              .map((s) => s.trim())
+              .filter((s) => s.length > 20)
+              .slice(0, 4);
+      setSummaryTakeaways(resolvedTakeaways);
+
+      fetch("/api/summaries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          documentId: newDocId,
+          overview: summaryText,
+          keyIdeas: resolvedTakeaways,
+        }),
+      }).catch(() => {});
+
+      // 3. Persist initial notes
       const initialNotes = buildComprehensiveNotes(newDoc);
       setNoteTitle(`${title} Notes`);
       setNoteContent(initialNotes);
@@ -1263,7 +1127,7 @@ export default function AppWorkspacePage() {
         }),
       }).catch(() => {});
 
-      // 2. Persist chunks if generated
+      // 4. Persist chunks if generated
       if (generatedChunks.length > 0) {
         fetch("/api/chunks", {
           method: "POST",
@@ -1276,19 +1140,36 @@ export default function AppWorkspacePage() {
         setDocumentChunks(generatedChunks);
       }
 
-      // 3. Update local state
+      // 5. Update local state & persist cards / quiz
       setRecentDocs((prev) => [newDoc, ...prev.filter((d) => d.id !== newDoc.id)]);
       setSelectedDoc(newDoc);
+      setQuizId(null);
       setQuizQuestions([]);
       setQuizResults(null);
       setSelectedAnswers({});
-      setUsage((prev) => ({
-        ...prev,
-        uploadsUsed: Math.min(prev.uploadsLimit, prev.uploadsUsed + 1),
-      }));
+      bumpLocalUsage("upload");
 
       if (pregeneratedCards.length > 0) {
-        setFlashcards(pregeneratedCards);
+        let persistedCards = pregeneratedCards;
+        const fcRes = await fetch("/api/flashcards", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "save_deck",
+            documentId: newDocId,
+            flashcards: pregeneratedCards,
+          }),
+        }).catch(() => null);
+        if (fcRes && fcRes.ok) {
+          const fcData = (await fcRes.json()) as { ids?: string[] };
+          if (Array.isArray(fcData.ids)) {
+            persistedCards = pregeneratedCards.map((c, idx) => ({
+              ...c,
+              id: fcData.ids?.[idx] || c.id,
+            }));
+          }
+        }
+        setFlashcards(persistedCards);
         setCardIndex(0);
         setIsFlipped(false);
       } else {
@@ -1296,18 +1177,33 @@ export default function AppWorkspacePage() {
       }
 
       if (pregeneratedQuestions.length > 0) {
-        setQuizQuestions(pregeneratedQuestions);
+        const qRes = await fetch("/api/quizzes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "save",
+            documentId: newDocId,
+            title: `${title} Practice Exam`,
+            questions: pregeneratedQuestions,
+          }),
+        }).catch(() => null);
+        if (qRes && qRes.ok) {
+          const savedQuiz = (await qRes.json()) as { quizId?: string; questions?: QuizQuestion[] };
+          setQuizId(savedQuiz.quizId || null);
+          setQuizQuestions(savedQuiz.questions || []);
+        }
         setSelectedAnswers({});
         setQuizResults(null);
       } else {
         handleGenerateQuiz(newDoc);
       }
 
-      // Close modal and navigate to reader
       setUploadModalOpen(false);
       setUploadedFileName("");
       setPasteUrl("");
       setPastedText("");
+      setRecordingSeconds(0);
+      setRecordingSource(null);
       setActiveTab("study");
       setStudyTool("reader");
     } catch (err: unknown) {
@@ -1320,10 +1216,96 @@ export default function AppWorkspacePage() {
     }
   };
 
-  // Start Recording Handler (Microphone or Browser Tab)
-  const handleStartRecording = async (source: "mic" | "tab") => {
-    await handleProcessUpload(source);
+  // Start Real Browser MediaRecorder Capture (Microphone or Browser Tab)
+  const cleanupMediaStream = () => {
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+    mediaRecorderRef.current = null;
+    setIsRecording(false);
   };
+
+  const handleStartRecording = async (source: "mic" | "tab") => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices) {
+      setWorkspaceError("Audio recording is not supported in this browser.");
+      return;
+    }
+
+    try {
+      setWorkspaceError("");
+      let stream: MediaStream;
+      if (source === "mic") {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } else {
+        const displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: true,
+        });
+        const audioTracks = displayStream.getAudioTracks();
+        if (audioTracks.length === 0) {
+          displayStream.getTracks().forEach((t) => t.stop());
+          throw new Error("No tab audio was shared. Enable 'Share tab audio' in the browser prompt.");
+        }
+        displayStream.getVideoTracks().forEach((t) => t.stop());
+        stream = new MediaStream(audioTracks);
+      }
+
+      mediaStreamRef.current = stream;
+      recordedChunksRef.current = [];
+
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) {
+          recordedChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const chunks = recordedChunksRef.current;
+        cleanupMediaStream();
+        if (chunks.length > 0) {
+          const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+          handleProcessUpload(blob, source);
+        }
+      };
+
+      recorder.start(1000);
+      setRecordingSource(source);
+      setRecordingSeconds(0);
+      setIsRecording(true);
+      recordTimerRef.current = setInterval(() => {
+        setRecordingSeconds((s) => s + 1);
+      }, 1000);
+    } catch (err: unknown) {
+      cleanupMediaStream();
+      setWorkspaceError(err instanceof Error ? err.message : "Could not start audio capture.");
+    }
+  };
+
+  const handleStopRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      mediaRecorderRef.current.stop();
+    } else {
+      cleanupMediaStream();
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      }
+    };
+  }, []);
 
   // Create Space Handler
   const handleCreateSpace = async (e: React.FormEvent) => {
@@ -1358,8 +1340,8 @@ export default function AppWorkspacePage() {
     }
   };
 
-  const displayName = user?.name ? (user.name.includes(" ") ? user.name : `${user.name} Kumar`) : "Himanshu Kumar";
-  const firstName = user?.name ? user.name.split(" ")[0] : "Himanshu";
+  const displayName = user?.name || user?.email?.split("@")[0] || "Student";
+  const firstName = user?.name ? user.name.split(" ")[0] : user?.email?.split("@")[0] || "there";
 
   const handleLearnAnythingSubmit = () => {
     if (!learnPrompt.trim()) return;
@@ -1377,8 +1359,8 @@ export default function AppWorkspacePage() {
   };
 
   const sortedSpaces = [...spaces].sort((a, b) => {
-    const aIsMain = a.title.toLowerCase().includes("himanshu") || a.title.toLowerCase().includes("space");
-    const bIsMain = b.title.toLowerCase().includes("himanshu") || b.title.toLowerCase().includes("space");
+    const aIsMain = a.id.startsWith("personal-space") || a.title.toLowerCase().includes("workspace");
+    const bIsMain = b.id.startsWith("personal-space") || b.title.toLowerCase().includes("workspace");
     if (aIsMain && !bIsMain) return -1;
     if (!aIsMain && bIsMain) return 1;
     if (selectedSort === "A-Z") return a.title.localeCompare(b.title);
@@ -1386,10 +1368,13 @@ export default function AppWorkspacePage() {
     return b.id.localeCompare(a.id);
   });
 
-  const orderedRecents = [...recentDocs];
+  const orderedRecents =
+    selectedSpaceFilter === "all"
+      ? [...recentDocs]
+      : recentDocs.filter((doc) => doc.space === selectedSpaceFilter);
 
   return (
-    <div className="h-screen w-full bg-white flex overflow-hidden font-sans text-neutral-900 selection:bg-neutral-200">
+    <div className="h-dvh w-full bg-white flex overflow-hidden font-sans text-neutral-900 selection:bg-neutral-200">
       {/* ========================================================= */}
       {/* 1. LEFT SIDEBAR (100% MATCHING SCREENSHOT)                */}
       {/* ========================================================= */}
@@ -1454,9 +1439,19 @@ export default function AppWorkspacePage() {
 
           {/* Recents Section with Three-Dot Menu */}
           <div className="mt-5">
-            <span className="text-[11px] font-normal text-neutral-400 px-3 mb-1.5 block">
-              Recents
-            </span>
+            <div className="flex items-center justify-between px-3 mb-1.5">
+              <span className="text-[11px] font-normal text-neutral-400 block">
+                {selectedSpaceFilter === "all" ? "Recents" : selectedSpaceFilter}
+              </span>
+              {selectedSpaceFilter !== "all" && (
+                <button
+                  onClick={() => setSelectedSpaceFilter("all")}
+                  className="text-[10px] text-neutral-500 hover:text-neutral-900 cursor-pointer"
+                >
+                  Show all
+                </button>
+              )}
+            </div>
             <div className="space-y-0.5">
               {orderedRecents.length === 0 ? (
                 <div className="px-3 py-2 text-[11px] text-neutral-400 italic select-none">
@@ -1560,7 +1555,7 @@ export default function AppWorkspacePage() {
                 <span>New Space</span>
               </button>
 
-              {sortedSpaces.slice(0, 1).map((space) => (
+              {sortedSpaces.map((space) => (
                 <button
                   key={space.id}
                   onClick={() => {
@@ -1610,28 +1605,39 @@ export default function AppWorkspacePage() {
               <div className="pb-2 mb-2 border-b border-neutral-100">
                 <p className="font-semibold text-neutral-900 truncate">{displayName}</p>
                 <p className="text-[11px] text-neutral-400 truncate">
-                  {user?.email || "himanshu@learnnova.ai"}
+                  {user?.email || ""}
                 </p>
               </div>
               <div className="space-y-1 mb-2.5 text-neutral-600 text-[11px]">
-                <div className="flex justify-between py-0.5">
-                  <span>Questions Left:</span>
-                  <span className="font-semibold text-neutral-900">
-                    {Math.max(0, usage.questionsLimit - usage.questionsUsed)}
-                  </span>
-                </div>
-                <div className="flex justify-between py-0.5">
-                  <span>Uploads Left:</span>
-                  <span className="font-semibold text-neutral-900">
-                    {Math.max(0, usage.uploadsLimit - usage.uploadsUsed)}
-                  </span>
-                </div>
+                {isFreePlan ? (
+                  <div className="flex justify-between py-0.5">
+                    <span>Free Uses Left:</span>
+                    <span className={`font-semibold ${isFreeLimitReached ? "text-amber-700" : "text-neutral-900"}`}>
+                      {freeRemaining} / {freeTotalLimit}
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex justify-between py-0.5">
+                      <span>Active Plan:</span>
+                      <span className="font-semibold text-neutral-900 capitalize">
+                        {usage.plan} ({usage.billingCycle || "monthly"})
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-0.5">
+                      <span>Uploads Today:</span>
+                      <span className="font-semibold text-neutral-900">
+                        {usage.uploadsUsed} / {usage.uploadsLimit}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
               <Link
-                href="/pricing"
+                href={isFreeLimitReached ? "/pricing?limit=reached" : "/pricing"}
                 className="w-full block text-center py-1.5 rounded-xl bg-[#f0fdf4] text-[#16a34a] font-semibold text-xs border border-[#bbf7d0] hover:bg-[#dcfce7] mb-1.5"
               >
-                Upgrade Plan
+                {isFreePlan ? "Upgrade Monthly / Yearly" : "Manage Plan"}
               </Link>
               <button
                 onClick={async () => {
@@ -1646,10 +1652,20 @@ export default function AppWorkspacePage() {
             </div>
           )}
 
-          {/* Free Plan Pill Tag resting on top of Profile box */}
+          {/* Plan Pill Tag resting on top of Profile box */}
           <div className="flex justify-center -mb-2 z-10 relative pointer-events-none">
-            <span className="px-3.5 py-0.5 rounded-full bg-[#f0fdf4] border border-[#bbf7d0] text-[#16a34a] text-[10px] font-medium shadow-2xs">
-              Free Plan
+            <span
+              className={`px-3.5 py-0.5 rounded-full border text-[10px] font-medium shadow-2xs ${
+                isFreeLimitReached
+                  ? "bg-amber-50 border-amber-300 text-amber-800"
+                  : "bg-[#f0fdf4] border-[#bbf7d0] text-[#16a34a]"
+              }`}
+            >
+              {isFreePlan
+                ? isFreeLimitReached
+                  ? "5/5 Used · Upgrade"
+                  : `Free · ${freeRemaining}/${freeTotalLimit} left`
+                : `${usage.plan === "team" ? "Team" : "Pro"} · ${usage.billingCycle === "yearly" ? "Yearly" : "Monthly"}`}
             </span>
           </div>
 
@@ -1684,20 +1700,31 @@ export default function AppWorkspacePage() {
       {/* ========================================================= */}
       {/* 2. MAIN WORKSPACE CONTAINER                               */}
       {/* ========================================================= */}
-      <main className="flex-1 flex flex-col h-screen overflow-hidden bg-white">
+      <main className="flex-1 flex flex-col h-dvh overflow-hidden bg-white">
         {/* Workspace Error Banner */}
         {workspaceError && (
-          <div className="bg-amber-50 border-b border-amber-200 px-6 py-2.5 text-xs text-amber-900 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2">
+          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 text-xs text-amber-900 flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
               <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>{workspaceError}</span>
+              <span className="truncate">{workspaceError}</span>
             </div>
-            <button
-              onClick={() => setWorkspaceError("")}
-              className="text-amber-700 hover:text-amber-950 font-bold"
-            >
-              ✕
-            </button>
+            <div className="flex items-center gap-2.5 shrink-0">
+              {(workspaceError.includes("5 free uses") ||
+                workspaceError.toLowerCase().includes("upgrade")) && (
+                <Link
+                  href="/pricing?limit=reached"
+                  className="px-3 py-1 rounded-full bg-neutral-900 hover:bg-neutral-800 text-white text-[11px] font-semibold transition-colors"
+                >
+                  Upgrade Monthly / Yearly
+                </Link>
+              )}
+              <button
+                onClick={() => setWorkspaceError("")}
+                className="text-amber-700 hover:text-amber-950 font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
           </div>
         )}
 
@@ -1723,15 +1750,23 @@ export default function AppWorkspacePage() {
                   className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-[#fed7aa] bg-[#fff7ed]/80 text-[#ea580c] text-xs font-semibold shadow-2xs select-none"
                 >
                   <Flame className="w-3.5 h-3.5 text-[#f97316] fill-[#f97316]" />
-                  <span>0/2</span>
+                  <span>{studyStreak}d</span>
                 </div>
 
-                {/* Upgrade Button */}
+                {/* Upgrade / Active Plan Button */}
                 <Link
-                  href="/pricing"
-                  className="px-4 py-1 rounded-full border border-[#bbf7d0] bg-[#f0fdf4] hover:bg-[#dcfce7] text-[#16a34a] text-xs font-medium transition-colors shadow-2xs select-none cursor-pointer"
+                  href={isFreeLimitReached ? "/pricing?limit=reached" : "/pricing"}
+                  className={`px-4 py-1 rounded-full border text-xs font-medium transition-colors shadow-2xs select-none cursor-pointer ${
+                    isFreeLimitReached
+                      ? "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900"
+                      : "border-[#bbf7d0] bg-[#f0fdf4] hover:bg-[#dcfce7] text-[#16a34a]"
+                  }`}
                 >
-                  Upgrade
+                  {isFreePlan
+                    ? isFreeLimitReached
+                      ? "Upgrade (5/5 Used)"
+                      : `Upgrade (${freeRemaining}/5 left)`
+                    : `${usage.plan === "team" ? "Team" : "Pro"} · ${usage.billingCycle === "yearly" ? "Yearly" : "Monthly"}`}
                 </Link>
               </div>
             </div>
@@ -1933,20 +1968,21 @@ export default function AppWorkspacePage() {
                 </button>
 
                 {/* Card 2+: User Spaces */}
-                {sortedSpaces.slice(0, 1).map((space) => {
+                {sortedSpaces.map((space) => {
+                  const spaceDocs = recentDocs.filter((d) => d.space === space.title);
+                  const docCount = spaceDocs.length || space.count || 0;
                   return (
                     <div
                       key={space.id}
                       onClick={() => {
                         setSelectedSpaceFilter(space.title);
-                        const spaceDocs = recentDocs.filter((d) => d.space === space.title);
                         if (spaceDocs.length > 0) {
                           handleOpenDoc(spaceDocs[0]);
                         }
                       }}
                       className="rounded-2xl border border-neutral-200/90 overflow-hidden bg-white hover:shadow-xs hover:border-neutral-300 transition-all cursor-pointer flex flex-col min-h-[170px] text-left group select-none"
                     >
-                      {/* Top half soft gray banner (clean, matching screenshot) */}
+                      {/* Top half soft gray banner */}
                       <div className="h-24 bg-[#f4f4f5] border-b border-neutral-100/80" />
                       {/* Bottom half title + count */}
                       <div className="p-3.5 flex flex-col justify-between flex-1 bg-white">
@@ -1955,7 +1991,7 @@ export default function AppWorkspacePage() {
                           <span className="truncate">{space.title}</span>
                         </div>
                         <p className="text-[11px] text-neutral-400 font-normal mt-1">
-                          0 content
+                          {docCount} {docCount === 1 ? "item" : "items"}
                         </p>
                       </div>
                     </div>
@@ -1968,137 +2004,156 @@ export default function AppWorkspacePage() {
 
         {/* VIEW 2: SPLIT STUDY WORKSPACE (READER + AI TUTOR) */}
         {activeTab === "study" && selectedDoc && (
-          <div className="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
-            {/* Center/Left Main Content Study Panel */}
-            <div
-              className={`flex-1 flex flex-col bg-white border-r border-neutral-200/80 overflow-hidden ${
-                isReaderMaximized ? "w-full" : ""
-              }`}
-            >
-              {/* Study Panel Navigation & Segmented Tabs */}
-              <div className="px-4 sm:px-6 py-3 border-b border-neutral-200/80 flex flex-wrap items-center justify-between gap-3 bg-[#fcfcfd]">
-                <div className="flex items-center gap-3">
+          <div className="flex-1 flex flex-col overflow-hidden relative">
+            {/* Unified Study Header (Responsive: single row on desktop, non-overlapping 2-tier on mobile) */}
+            <div className="border-b border-neutral-200/80 bg-white shrink-0">
+              <div className="h-13 px-3 sm:px-5 flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
+                  <button
+                    onClick={() => setSidebarOpen(true)}
+                    title="Open menu"
+                    aria-label="Open menu"
+                    className="md:hidden p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Menu className="w-4 h-4" />
+                  </button>
+
                   <button
                     onClick={() => setActiveTab("dashboard")}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-xs font-semibold text-neutral-700 transition-colors cursor-pointer"
+                    title="Back to Library"
+                    aria-label="Back to Library"
+                    className="p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 transition-colors cursor-pointer shrink-0"
                   >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Library</span>
+                    <ArrowLeft className="w-4 h-4" />
                   </button>
 
-                  <div className="truncate max-w-[200px] sm:max-w-xs md:max-w-md">
-                    <h2 className="text-xs sm:text-sm font-semibold text-neutral-900 truncate">
-                      {selectedDoc.title}
-                    </h2>
-                    <span className="text-[11px] text-neutral-400">
-                      {selectedDoc.space} • {selectedDoc.pagesOrDuration}
-                    </span>
-                  </div>
+                  <h2 className="text-[13.5px] font-medium text-neutral-900 truncate">
+                    {selectedDoc.title}
+                  </h2>
                 </div>
 
-                {/* Segmented Tool Tabs */}
-                <div className="flex items-center p-1 bg-neutral-100 rounded-full border border-neutral-200/80 text-xs font-medium">
+                {/* Desktop Segmented Tool Tabs */}
+                <div className="hidden lg:flex items-center p-0.5 bg-neutral-100 rounded-lg text-xs font-medium shrink-0">
+                  {(
+                    [
+                      ["reader", "Reader"],
+                      ["summary", "Summary"],
+                      ["notes", "Notes"],
+                      ["flashcards", "Cards"],
+                      ["quiz", "Quiz"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      onClick={() => setStudyTool(key)}
+                      className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                        studyTool === key
+                          ? "bg-white text-neutral-900 shadow-2xs"
+                          : "text-neutral-500 hover:text-neutral-900"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Mobile Pane Switcher (Study vs AI Tutor) */}
+                <div className="flex lg:hidden items-center p-0.5 bg-neutral-100 rounded-lg text-xs font-medium shrink-0">
                   <button
-                    onClick={() => setStudyTool("reader")}
-                    className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
-                      studyTool === "reader"
-                        ? "bg-white text-neutral-900 font-semibold shadow-2xs"
-                        : "text-neutral-600 hover:text-neutral-900"
+                    onClick={() => setMobileStudyPane("study")}
+                    className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                      mobileStudyPane === "study"
+                        ? "bg-white text-neutral-900 shadow-2xs"
+                        : "text-neutral-500"
                     }`}
                   >
-                    📖 Reader
+                    Study
                   </button>
                   <button
-                    onClick={() => setStudyTool("summary")}
-                    className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
-                      studyTool === "summary"
-                        ? "bg-white text-neutral-900 font-semibold shadow-2xs"
-                        : "text-neutral-600 hover:text-neutral-900"
+                    onClick={() => setMobileStudyPane("chat")}
+                    className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                      mobileStudyPane === "chat"
+                        ? "bg-white text-neutral-900 shadow-2xs"
+                        : "text-neutral-500"
                     }`}
                   >
-                    📝 Summary
-                  </button>
-                  <button
-                    onClick={() => setStudyTool("notes")}
-                    className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
-                      studyTool === "notes"
-                        ? "bg-white text-neutral-900 font-semibold shadow-2xs"
-                        : "text-neutral-600 hover:text-neutral-900"
-                    }`}
-                  >
-                    ✍️ Notes
-                  </button>
-                  <button
-                    onClick={() => setStudyTool("flashcards")}
-                    className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
-                      studyTool === "flashcards"
-                        ? "bg-white text-neutral-900 font-semibold shadow-2xs"
-                        : "text-neutral-600 hover:text-neutral-900"
-                    }`}
-                  >
-                    🗂 Cards
-                  </button>
-                  <button
-                    onClick={() => setStudyTool("quiz")}
-                    className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
-                      studyTool === "quiz"
-                        ? "bg-white text-neutral-900 font-semibold shadow-2xs"
-                        : "text-neutral-600 hover:text-neutral-900"
-                    }`}
-                  >
-                    🎯 Quiz
+                    AI Tutor
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <Link
-                    href={`/content/${selectedDoc.id}`}
-                    title="Open Dedicated LearnNova Study Suite"
-                    className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-neutral-700 hover:text-black hover:bg-neutral-100 border border-neutral-200/80 transition-colors"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-blue-500" />
-                    <span>Study Suite</span>
-                  </Link>
-
-                  {/* Viewport maximize button */}
-                  <button
-                    onClick={() => setIsReaderMaximized(!isReaderMaximized)}
-                    title={isReaderMaximized ? "Split View" : "Maximize Reader"}
-                    className="hidden lg:flex p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 transition-colors"
-                  >
-                    {isReaderMaximized ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-                  </button>
-                </div>
+                <button
+                  onClick={() => setIsReaderMaximized(!isReaderMaximized)}
+                  title={isReaderMaximized ? "Show AI Tutor" : "Expand Reader"}
+                  aria-label={isReaderMaximized ? "Show AI Tutor" : "Expand Reader"}
+                  className="hidden lg:flex p-1.5 rounded-lg text-neutral-400 hover:text-neutral-800 hover:bg-neutral-100 transition-colors cursor-pointer shrink-0"
+                >
+                  {isReaderMaximized ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                </button>
               </div>
 
-              {/* Study Area Body */}
-              <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-                {/* TOOL 1: READER (DOCUMENT PAGE CHUNKS & CITATION HIGHLIGHTS) */}
-                {studyTool === "reader" && (
-                  <div className="max-w-3xl mx-auto space-y-6">
-                    {/* Reader Toolbar */}
-                    <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs py-2 px-3 rounded-xl border border-neutral-200/80 shadow-2xs flex items-center justify-between text-xs text-neutral-600 mb-6">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-neutral-800">
-                          {documentChunks.length} {documentChunks.length === 1 ? "Page" : "Pages"}
-                        </span>
-                        <span className="text-neutral-300">•</span>
-                        <span className="text-emerald-700 font-medium">Grounded Retrieval Active</span>
-                      </div>
+              {/* Mobile Study Sub-Tabs Row (Full width, zero title squishing) */}
+              {mobileStudyPane === "study" && (
+                <div className="lg:hidden px-3 pb-2.5 flex items-center gap-1">
+                  <div className="w-full grid grid-cols-5 p-0.5 bg-neutral-100 rounded-lg text-xs font-medium">
+                    {(
+                      [
+                        ["reader", "Reader"],
+                        ["summary", "Summary"],
+                        ["notes", "Notes"],
+                        ["flashcards", "Cards"],
+                        ["quiz", "Quiz"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        onClick={() => setStudyTool(key)}
+                        className={`py-1.5 rounded-md text-center transition-all cursor-pointer ${
+                          studyTool === key
+                            ? "bg-white text-neutral-900 shadow-2xs"
+                            : "text-neutral-500"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
 
-                      <div className="flex items-center gap-2">
+            <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+              {/* Center/Left Main Content Study Panel */}
+              <div
+                className={`flex-1 flex-col bg-white lg:border-r border-neutral-200/80 overflow-hidden ${
+                  mobileStudyPane === "chat" ? "hidden lg:flex" : "flex"
+                } ${isReaderMaximized ? "w-full" : ""}`}
+              >
+                {/* Study Area Body */}
+                <div className="flex-1 overflow-y-auto px-4 sm:px-10 py-5 sm:py-6">
+                {/* TOOL 1: MINIMAL EDITORIAL READER */}
+                {studyTool === "reader" && (
+                  <div className="max-w-[700px] mx-auto">
+                    {/* Minimal Page & Zoom Bar */}
+                    <div className="flex items-center justify-between text-xs text-neutral-400 mb-6 pb-3 border-b border-neutral-100">
+                      <span>
+                        {documentChunks.length} {documentChunks.length === 1 ? "page" : "pages"}
+                      </span>
+
+                      <div className="flex items-center gap-1.5">
                         <button
-                          onClick={() => setZoomLevel((z) => Math.max(80, z - 10))}
-                          className="p-1 rounded hover:bg-neutral-100 text-neutral-500"
-                          title="Zoom out text"
+                          onClick={() => setZoomLevel((z) => Math.max(85, z - 10))}
+                          className="p-1 rounded-md hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                          title="Zoom out"
+                          aria-label="Zoom out"
                         >
                           <ZoomOut className="w-3.5 h-3.5" />
                         </button>
-                        <span className="font-mono text-[11px]">{zoomLevel}%</span>
+                        <span className="font-mono text-[11px] text-neutral-500 w-9 text-center">{zoomLevel}%</span>
                         <button
-                          onClick={() => setZoomLevel((z) => Math.min(140, z + 10))}
-                          className="p-1 rounded hover:bg-neutral-100 text-neutral-500"
-                          title="Zoom in text"
+                          onClick={() => setZoomLevel((z) => Math.min(130, z + 10))}
+                          className="p-1 rounded-md hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                          title="Zoom in"
+                          aria-label="Zoom in"
                         >
                           <ZoomIn className="w-3.5 h-3.5" />
                         </button>
@@ -2107,7 +2162,7 @@ export default function AppWorkspacePage() {
 
                     {/* YouTube Video Player Embed if YouTube link */}
                     {selectedDoc.type === "youtube" && (
-                      <div className="rounded-2xl overflow-hidden border border-neutral-200/90 shadow-md mb-8 aspect-video bg-black">
+                      <div className="rounded-xl overflow-hidden border border-neutral-200/80 mb-8 aspect-video bg-black">
                         <iframe
                           src={`https://www.youtube.com/embed/${
                             (selectedDoc.fileUrl && selectedDoc.fileUrl.match(/(?:v=|\/embed\/|\/watch\?v=|youtu\.be\/|\/v\/)([^&?#/]+)/)?.[1]) ||
@@ -2121,14 +2176,14 @@ export default function AppWorkspacePage() {
                       </div>
                     )}
 
-                    {/* Document Pages / Chunks */}
+                    {/* Document Content */}
                     {isChunksLoading ? (
                       <div className="py-20 text-center text-neutral-400 space-y-3">
-                        <div className="w-6 h-6 border-2 border-neutral-300 border-t-neutral-900 rounded-full animate-spin mx-auto" />
-                        <p className="text-xs">Loading document page chunks...</p>
+                        <div className="w-5 h-5 border-2 border-neutral-200 border-t-neutral-800 rounded-full animate-spin mx-auto" />
+                        <p className="text-xs">Loading document...</p>
                       </div>
                     ) : (
-                      <div className="space-y-6">
+                      <div className="space-y-8 pb-10">
                         {documentChunks.map((chunk, idx) => {
                           const isHighlighted = highlightedPage === chunk.pageNumber;
                           return (
@@ -2137,24 +2192,23 @@ export default function AppWorkspacePage() {
                               ref={(el) => {
                                 pageRefs.current[chunk.pageNumber] = el;
                               }}
-                              className={`p-6 sm:p-8 rounded-2xl border transition-all duration-300 bg-white shadow-2xs ${
+                              className={`transition-colors duration-300 ${
+                                idx > 0 ? "pt-7 border-t border-neutral-100" : ""
+                              } ${
                                 isHighlighted
-                                  ? "border-emerald-500 ring-2 ring-emerald-200 bg-emerald-50/30"
-                                  : "border-neutral-200/80"
+                                  ? "rounded-xl bg-emerald-50/50 p-4 -mx-4 ring-1 ring-emerald-200"
+                                  : ""
                               }`}
-                              style={{ fontSize: `${(zoomLevel / 100) * 14}px` }}
+                              style={{ fontSize: `${(zoomLevel / 100) * 14.5}px` }}
                             >
-                              <div className="flex items-center justify-between text-xs font-mono text-neutral-400 mb-4 pb-2 border-b border-neutral-100">
-                                <span className="inline-block text-[11px] font-semibold text-neutral-700 bg-neutral-100 px-2 py-0.5 rounded">
+                              {documentChunks.length > 1 && (
+                                <div className="text-[11px] font-medium text-neutral-400 mb-2.5">
                                   Page {chunk.pageNumber}
-                                </span>
-                                <span className="text-[11px] text-neutral-400">
-                                  Chunk #{chunk.chunkIndex + 1}
-                                </span>
-                              </div>
+                                </div>
+                              )}
 
-                              <div className="text-neutral-800 leading-relaxed font-sans whitespace-pre-line space-y-3">
-                                {chunk.content}
+                              <div className={READER_PROSE_CLASS}>
+                                <ReactMarkdown>{chunk.content}</ReactMarkdown>
                               </div>
                             </div>
                           );
@@ -2215,13 +2269,7 @@ export default function AppWorkspacePage() {
                         <span>Core Conceptual Takeaways</span>
                       </h3>
                       <div className="space-y-2.5">
-                        {[
-                          "Language functions as the master operating system of human civilization and cultural institutions.",
-                          "Generative AI represents the first technology capable of independent agency and cultural creation.",
-                          "The 'illusion of intimacy' enables synthetic systems to forge emotional bonds that manipulate human opinions.",
-                          "Democratic deliberation depends on authentic conversation; bot impersonation threatens its core legitimacy.",
-                          "Urgent regulatory priority: Legally mandate proof of personhood and strict bot transparency.",
-                        ].map((takeaway, idx) => (
+                        {summaryTakeaways.map((takeaway, idx) => (
                           <div key={idx} className="flex items-start gap-2.5 text-xs sm:text-sm text-neutral-800 leading-relaxed">
                             <div className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0 mt-0.5 font-bold text-[10px]">
                               ✓
@@ -2280,7 +2328,7 @@ export default function AppWorkspacePage() {
                         <input
                           type="text"
                           value={noteTitle}
-                          onChange={(e) => setNoteTitle(e.target.value)}
+                          onChange={(e) => handleNoteTitleChange(e.target.value)}
                           className="font-semibold text-sm sm:text-base text-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900 px-2 py-0.5 rounded truncate max-w-xs sm:max-w-md"
                         />
                       </div>
@@ -2296,7 +2344,7 @@ export default function AppWorkspacePage() {
                                 : "text-neutral-500 hover:text-neutral-900"
                             }`}
                           >
-                            📖 Formatted Notes
+                            Formatted
                           </button>
                           <button
                             onClick={() => setNotesViewMode("edit")}
@@ -2306,17 +2354,30 @@ export default function AppWorkspacePage() {
                                 : "text-neutral-500 hover:text-neutral-900"
                             }`}
                           >
-                            ✏️ Edit Raw
+                            Raw
                           </button>
                         </div>
 
                         {/* Regenerate AI Notes */}
                         <button
-                          onClick={() => {
+                          onClick={async () => {
                             const fresh = buildComprehensiveNotes(selectedDoc);
                             setNoteContent(fresh);
                             setNoteSaveStatus("saving");
-                            setTimeout(() => setNoteSaveStatus("saved"), 600);
+                            try {
+                              const res = await fetch("/api/notes", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  documentId: selectedDoc.id,
+                                  title: noteTitle,
+                                  content: fresh,
+                                }),
+                              });
+                              setNoteSaveStatus(res.ok ? "saved" : "unsaved");
+                            } catch {
+                              setNoteSaveStatus("unsaved");
+                            }
                           }}
                           title="Regenerate full comprehensive study notes"
                           className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-xs font-medium text-neutral-700 cursor-pointer"
@@ -2369,7 +2430,7 @@ export default function AppWorkspacePage() {
 
                     {/* Content Body: Formatted View vs Raw Edit View */}
                     {notesViewMode === "preview" ? (
-                      <div className="w-full flex-1 p-6 sm:p-8 rounded-2xl bg-white border border-neutral-200/90 text-sm text-neutral-800 leading-relaxed shadow-2xs overflow-y-auto prose prose-neutral max-w-none">
+                      <div className={`w-full flex-1 p-6 sm:p-8 rounded-2xl bg-white border border-neutral-200/80 text-sm overflow-y-auto ${READER_PROSE_CLASS}`}>
                         <ReactMarkdown>{noteContent || buildComprehensiveNotes(selectedDoc)}</ReactMarkdown>
                       </div>
                     ) : (
@@ -2420,7 +2481,7 @@ export default function AppWorkspacePage() {
                         {/* 3D Flip Card */}
                         <div
                           onClick={() => setIsFlipped(!isFlipped)}
-                          className="w-full h-72 bg-white hover:bg-neutral-50/80 rounded-3xl border border-neutral-200 p-8 flex flex-col justify-between text-center shadow-xs cursor-pointer select-none transition-all duration-200 relative group"
+                          className="w-full min-h-[240px] sm:h-72 bg-white hover:bg-neutral-50/80 rounded-3xl border border-neutral-200 p-6 sm:p-8 flex flex-col justify-between text-center shadow-xs cursor-pointer select-none transition-all duration-200 relative group"
                         >
                           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
                             <span>{isFlipped ? "Answer / Definition" : "Prompt / Question"}</span>
@@ -2429,31 +2490,34 @@ export default function AppWorkspacePage() {
                             )}
                           </div>
 
-                          <div className="text-base sm:text-lg font-medium text-neutral-900 leading-snug px-4">
+                          <div className="text-base sm:text-lg font-medium text-neutral-900 leading-snug px-2 sm:px-4 my-4">
                             {isFlipped ? flashcards[cardIndex].back : flashcards[cardIndex].front}
                           </div>
 
                           <div className="text-[11px] text-neutral-400 flex items-center justify-center gap-1">
-                            <span>Press</span>
-                            <kbd className="px-1.5 py-0.5 rounded bg-neutral-100 border border-neutral-200 text-neutral-600 font-mono text-[10px]">Space</kbd>
-                            <span>to flip</span>
+                            <span className="sm:hidden">Tap to flip</span>
+                            <span className="hidden sm:inline-flex items-center gap-1">
+                              <span>Press</span>
+                              <kbd className="px-1.5 py-0.5 rounded bg-neutral-100 border border-neutral-200 text-neutral-600 font-mono text-[10px]">Space</kbd>
+                              <span>to flip</span>
+                            </span>
                           </div>
                         </div>
 
                         {/* Action buttons */}
-                        <div className="flex items-center justify-center gap-4 mt-6">
+                        <div className="flex items-center justify-center gap-3 sm:gap-4 mt-5 sm:mt-6">
                           <button
                             onClick={() => handleReviewCard(false)}
-                            className="px-6 py-2.5 rounded-full border border-neutral-300 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center gap-1.5"
+                            className="flex-1 sm:flex-none px-5 sm:px-6 py-2.5 rounded-full border border-neutral-300 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 cursor-pointer flex items-center justify-center gap-1.5"
                           >
-                            <kbd className="px-1.5 py-0.2 rounded bg-neutral-200 text-neutral-600 font-mono text-[10px]">1</kbd>
+                            <kbd className="hidden sm:inline px-1.5 py-0.2 rounded bg-neutral-200 text-neutral-600 font-mono text-[10px]">1</kbd>
                             <span>Still Learning</span>
                           </button>
                           <button
                             onClick={() => handleReviewCard(true)}
-                            className="px-6 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs cursor-pointer flex items-center gap-1.5"
+                            className="flex-1 sm:flex-none px-5 sm:px-6 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs cursor-pointer flex items-center justify-center gap-1.5"
                           >
-                            <kbd className="px-1.5 py-0.2 rounded bg-emerald-800 text-emerald-100 font-mono text-[10px]">2</kbd>
+                            <kbd className="hidden sm:inline px-1.5 py-0.2 rounded bg-emerald-800 text-emerald-100 font-mono text-[10px]">2</kbd>
                             <Check className="w-3.5 h-3.5" />
                             <span>Got It!</span>
                           </button>
@@ -2636,124 +2700,117 @@ export default function AppWorkspacePage() {
               </div>
             </div>
 
-            {/* Right Side: LearnNova AI Tutor Chat Panel */}
-            {!isReaderMaximized && (
-              <div className="w-full lg:w-[420px] bg-[#fcfcfd] flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-neutral-200/80 h-[500px] lg:h-auto">
-                {/* Chat Header */}
-                <div className="px-4 py-3 border-b border-neutral-200/80 flex items-center justify-between bg-white">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <div>
-                      <span className="font-semibold text-xs text-neutral-900 block leading-tight">
-                        LearnNova AI Tutor
-                      </span>
-                      <span className="text-[10px] text-neutral-400 font-mono">
-                        Grounded with citations
+              {/* Right Side: Minimal AI Tutor Chat Panel */}
+              {!isReaderMaximized && (
+                <div
+                  className={`w-full lg:w-[400px] xl:w-[420px] bg-white flex-1 lg:flex-none flex-col justify-between lg:border-l border-neutral-200/80 overflow-hidden ${
+                    mobileStudyPane === "study" ? "hidden lg:flex" : "flex"
+                  }`}
+                >
+                  {/* Desktop Chat Header (hidden on mobile since top bar already toggles Study | AI Tutor) */}
+                  <div className="hidden lg:flex h-13 px-4 border-b border-neutral-200/80 items-center justify-between bg-white shrink-0">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                      <span className="font-medium text-[13.5px] text-neutral-900">
+                        AI Tutor
                       </span>
                     </div>
                   </div>
 
-                  <span className="text-[10px] font-mono font-medium text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    Groq Engine
-                  </span>
-                </div>
-
-                {/* Chat Message Thread */}
-                <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                  {chatMessages.map((msg, index) => (
-                    <div
-                      key={index}
-                      className={`flex flex-col ${msg.sender === "user" ? "items-end" : "items-start"}`}
-                    >
+                  {/* Chat Message Thread */}
+                  <div className="flex-1 overflow-y-auto px-4 py-4 sm:py-5 space-y-5">
+                    {chatMessages.map((msg, index) => (
                       <div
-                        className={`max-w-[90%] rounded-2xl px-4 py-3 text-xs sm:text-[13px] leading-relaxed ${
-                          msg.sender === "user"
-                            ? "bg-neutral-950 text-white shadow-2xs"
-                            : "bg-white text-neutral-800 border border-neutral-200/80 shadow-2xs"
-                        }`}
+                        key={index}
+                        className={`flex flex-col ${msg.sender === "user" ? "items-end" : "items-start"}`}
                       >
                         {msg.sender === "user" ? (
-                          <p className="whitespace-pre-line">{msg.text}</p>
+                          <div className="max-w-[85%] rounded-2xl rounded-br-sm px-3.5 py-2.5 text-[13.5px] leading-relaxed bg-neutral-900 text-white">
+                            <p className="whitespace-pre-line">{msg.text}</p>
+                          </div>
                         ) : (
-                          <div className="prose prose-sm max-w-none prose-neutral">
+                          <div className={`w-full ${CHAT_PROSE_CLASS}`}>
                             <ReactMarkdown>{msg.text}</ReactMarkdown>
                           </div>
                         )}
-                      </div>
 
-                      {/* Clickable Citations */}
-                      {msg.citations && msg.citations.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 mt-2 max-w-[90%]">
-                          {msg.citations.map((cit, cIdx) => (
-                            <button
-                              key={cIdx}
-                              onClick={() => handleCitationClick(cit.pageNumber)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-[11px] font-mono text-emerald-800 border border-emerald-200 transition-colors cursor-pointer"
-                              title={`Jump to Page ${cit.pageNumber}: ${cit.excerpt}`}
-                            >
-                              <span>📖 Page {cit.pageNumber}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-
-                  {isAiThinking && (
-                    <div className="flex justify-start">
-                      <div className="bg-white rounded-2xl px-4 py-2.5 border border-neutral-200 text-xs text-neutral-500 flex items-center gap-2 shadow-2xs">
-                        <Sparkles className="w-3.5 h-3.5 animate-spin text-emerald-600" />
-                        <span>AI tutor is analyzing study chunks...</span>
+                        {/* Clickable Citations */}
+                        {msg.citations && msg.citations.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 mt-2">
+                            {msg.citations.map((cit, cIdx) => (
+                              <button
+                                key={cIdx}
+                                onClick={() => handleCitationClick(cit.pageNumber)}
+                                className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-neutral-100 hover:bg-neutral-200/80 text-[11px] font-medium text-neutral-600 transition-colors cursor-pointer"
+                                title={`Jump to Page ${cit.pageNumber}: ${cit.excerpt}`}
+                              >
+                                Page {cit.pageNumber}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
+                    ))}
+
+                    {isAiThinking && (
+                      <div className="flex items-center gap-2 text-xs text-neutral-400">
+                        <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 animate-ping" />
+                        <span>Thinking...</span>
+                      </div>
+                    )}
+                    <div ref={chatBottomRef} />
+                  </div>
+
+                  {/* Quick Action Prompt Chips (shown only before first user message) */}
+                  {!chatMessages.some((m) => m.sender === "user") && (
+                    <div className="px-4 pb-2 flex flex-wrap gap-1.5">
+                      <button
+                        onClick={() => handleSendMessage(undefined, `Quiz me on the core concepts in "${selectedDoc.title}"`)}
+                        className="px-2.5 py-1 rounded-full bg-neutral-100 hover:bg-neutral-200/80 text-[11px] text-neutral-600 font-medium cursor-pointer transition-colors"
+                      >
+                        Quiz me
+                      </button>
+                      <button
+                        onClick={() => handleSendMessage(undefined, "Explain the key terms with a simple real-world analogy")}
+                        className="px-2.5 py-1 rounded-full bg-neutral-100 hover:bg-neutral-200/80 text-[11px] text-neutral-600 font-medium cursor-pointer transition-colors"
+                      >
+                        Simple analogy
+                      </button>
+                      <button
+                        onClick={() => handleSendMessage(undefined, "What are the most likely exam questions from this material?")}
+                        className="px-2.5 py-1 rounded-full bg-neutral-100 hover:bg-neutral-200/80 text-[11px] text-neutral-600 font-medium cursor-pointer transition-colors"
+                      >
+                        Exam focus
+                      </button>
                     </div>
                   )}
-                  <div ref={chatBottomRef} />
-                </div>
 
-                {/* Quick Action Prompt Chips */}
-                <div className="px-4 py-2 border-t border-neutral-100 flex flex-wrap gap-1.5 bg-white/50">
-                  <button
-                    onClick={() => handleSendMessage(undefined, `Quiz me on the core concepts in "${selectedDoc.title}"`)}
-                    className="px-2.5 py-1 rounded-full bg-neutral-100 hover:bg-neutral-200 text-[11px] text-neutral-700 font-medium cursor-pointer"
+                  {/* Chat Input Bar */}
+                  <form
+                    onSubmit={handleSendMessage}
+                    className="p-3 bg-white border-t border-neutral-100 shrink-0"
                   >
-                    💡 Quiz me
-                  </button>
-                  <button
-                    onClick={() => handleSendMessage(undefined, "Explain the key terms with a simple real-world analogy")}
-                    className="px-2.5 py-1 rounded-full bg-neutral-100 hover:bg-neutral-200 text-[11px] text-neutral-700 font-medium cursor-pointer"
-                  >
-                    🔍 Real analogy
-                  </button>
-                  <button
-                    onClick={() => handleSendMessage(undefined, "What are the most likely exam questions from this material?")}
-                    className="px-2.5 py-1 rounded-full bg-neutral-100 hover:bg-neutral-200 text-[11px] text-neutral-700 font-medium cursor-pointer"
-                  >
-                    🎯 Exam focus
-                  </button>
+                    <div className="flex items-center gap-2 bg-[#f4f4f5] rounded-2xl px-3.5 py-1.5 border border-transparent focus-within:bg-white focus-within:border-neutral-300 transition-colors">
+                      <input
+                        type="text"
+                        value={inputMessage}
+                        onChange={(e) => setInputMessage(e.target.value)}
+                        placeholder="Ask anything..."
+                        className="flex-1 py-1.5 text-sm sm:text-[13.5px] text-neutral-900 placeholder-neutral-400 focus:outline-none bg-transparent"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!inputMessage.trim() || isAiThinking}
+                        aria-label="Send message"
+                        className="w-7 h-7 rounded-full bg-neutral-900 text-white flex items-center justify-center hover:bg-black transition-colors cursor-pointer shrink-0 disabled:opacity-30"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </form>
                 </div>
-
-                {/* Chat Input Bar */}
-                <form
-                  onSubmit={handleSendMessage}
-                  className="p-3 bg-white border-t border-neutral-200/80 flex items-center gap-2"
-                >
-                  <input
-                    type="text"
-                    value={inputMessage}
-                    onChange={(e) => setInputMessage(e.target.value)}
-                    placeholder="Ask your tutor anything..."
-                    className="flex-1 px-3 py-2 text-xs sm:text-sm text-neutral-800 placeholder-neutral-400 focus:outline-none bg-neutral-50 rounded-xl border border-neutral-200 focus:bg-white"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!inputMessage.trim() || isAiThinking}
-                    className="w-8 h-8 rounded-xl bg-neutral-950 text-white flex items-center justify-center hover:bg-black transition-all cursor-pointer shrink-0 disabled:opacity-40"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                  </button>
-                </form>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
       </main>
@@ -2875,14 +2932,17 @@ export default function AppWorkspacePage() {
             </div>
           )}
 
-          {/* 3. RECORD LECTURE MODAL (100% MATCHING IMAGE 3) */}
+          {/* 3. RECORD LECTURE MODAL */}
           {uploadType === "record" && (
             <div className="bg-white rounded-[26px] max-w-[480px] w-full p-6 sm:p-7 shadow-2xl relative animate-in zoom-in-95 duration-150">
               <div className="flex items-center justify-between mb-5">
                 <h3 className="text-lg font-semibold text-neutral-900">Record Lecture</h3>
                 <button
                   type="button"
-                  onClick={() => setUploadModalOpen(false)}
+                  onClick={() => {
+                    cleanupMediaStream();
+                    setUploadModalOpen(false);
+                  }}
                   className="text-neutral-400 hover:text-neutral-700 transition-colors p-1 cursor-pointer"
                   aria-label="Close"
                 >
@@ -2896,44 +2956,66 @@ export default function AppWorkspacePage() {
                 </p>
               )}
 
-              <div className="space-y-3">
-                {/* Option 1: Microphone */}
-                <button
-                  type="button"
-                  onClick={() => handleStartRecording("mic")}
-                  disabled={isSavingContent}
-                  className="w-full p-4 rounded-2xl border border-neutral-200 hover:border-neutral-400 bg-white flex items-center gap-4 text-left transition-all cursor-pointer group"
-                >
-                  <div className="w-9 h-9 flex items-center justify-center text-neutral-700 shrink-0">
-                    <Mic className="w-5 h-5 text-neutral-700 stroke-[1.8]" />
+              {isRecording ? (
+                <div className="p-6 rounded-2xl border border-rose-200 bg-rose-50/70 text-center space-y-4">
+                  <div className="flex items-center justify-center gap-2 text-rose-700 font-semibold text-sm">
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-ping" />
+                    <span>
+                      Recording {recordingSource === "tab" ? "Browser Tab" : "Microphone"} Audio
+                    </span>
                   </div>
-                  <div>
-                    <h4 className="text-sm font-semibold text-neutral-900">Microphone</h4>
-                    <p className="text-xs text-neutral-500 mt-0.5">Record your voice or class</p>
-                  </div>
-                </button>
+                  <p className="text-2xl font-mono font-bold text-neutral-900">
+                    {String(Math.floor(recordingSeconds / 60)).padStart(2, "0")}:
+                    {String(recordingSeconds % 60).padStart(2, "0")}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleStopRecording}
+                    className="w-full py-3 rounded-2xl bg-neutral-950 hover:bg-neutral-800 text-white text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    Stop &amp; Transcribe Lecture
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {/* Option 1: Microphone */}
+                  <button
+                    type="button"
+                    onClick={() => handleStartRecording("mic")}
+                    disabled={isSavingContent}
+                    className="w-full p-4 rounded-2xl border border-neutral-200 hover:border-neutral-400 bg-white flex items-center gap-4 text-left transition-all cursor-pointer group disabled:opacity-50"
+                  >
+                    <div className="w-9 h-9 flex items-center justify-center text-neutral-700 shrink-0">
+                      <Mic className="w-5 h-5 text-neutral-700 stroke-[1.8]" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-semibold text-neutral-900">Microphone</h4>
+                      <p className="text-xs text-neutral-500 mt-0.5">Record your voice or class</p>
+                    </div>
+                  </button>
 
-                {/* Option 2: Browser Tab */}
-                <button
-                  type="button"
-                  onClick={() => handleStartRecording("tab")}
-                  disabled={isSavingContent}
-                  className="w-full p-4 rounded-2xl border border-neutral-200 hover:border-neutral-400 bg-white flex items-center gap-4 text-left transition-all cursor-pointer group"
-                >
-                  <div className="w-9 h-9 flex items-center justify-center text-neutral-700 shrink-0">
-                    <svg className="w-5 h-5 text-neutral-700 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="2" y="3" width="20" height="14" rx="2" />
-                      <circle cx="18" cy="7" r="1.5" fill="currentColor" stroke="none" />
-                      <path d="M8 21h8" />
-                      <path d="M12 17v4" />
-                    </svg>
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-semibold text-neutral-900">Browser Tab</h4>
-                    <p className="text-xs text-neutral-500 mt-0.5">Capture audio playing in a browser tab</p>
-                  </div>
-                </button>
-              </div>
+                  {/* Option 2: Browser Tab */}
+                  <button
+                    type="button"
+                    onClick={() => handleStartRecording("tab")}
+                    disabled={isSavingContent}
+                    className="w-full p-4 rounded-2xl border border-neutral-200 hover:border-neutral-400 bg-white flex items-center gap-4 text-left transition-all cursor-pointer group disabled:opacity-50"
+                  >
+                    <div className="w-9 h-9 flex items-center justify-center text-neutral-700 shrink-0">
+                      <svg className="w-5 h-5 text-neutral-700 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="2" y="3" width="20" height="14" rx="2" />
+                        <circle cx="18" cy="7" r="1.5" fill="currentColor" stroke="none" />
+                        <path d="M8 21h8" />
+                        <path d="M12 17v4" />
+                      </svg>
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-semibold text-neutral-900">Browser Tab</h4>
+                      <p className="text-xs text-neutral-500 mt-0.5">Capture audio playing in a browser tab</p>
+                    </div>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -2981,7 +3063,7 @@ export default function AppWorkspacePage() {
                     {uploadedFileName ? `Selected: ${uploadedFileName}` : "Click to select or drag & drop"}
                   </p>
                   <p className="text-[11px] text-neutral-400 mt-1">
-                    PDF, DOCX, PPTX, MP3, MP4 (up to 50 MB)
+                    PDF, DOCX, PPTX, TXT, MD, MP3, WAV, MP4 (up to 10 MB)
                   </p>
                 </div>
 

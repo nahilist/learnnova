@@ -279,6 +279,18 @@ async function runMigration() {
   `;
   await sql`CREATE INDEX IF NOT EXISTS idx_usage_user_date ON usage_counters(user_id, date);`;
 
+  // 11. Waitlist & Careers Leads
+  await sql`
+    CREATE TABLE IF NOT EXISTS leads (
+      id VARCHAR(128) PRIMARY KEY,
+      email VARCHAR(255) NOT NULL,
+      source VARCHAR(64) NOT NULL,
+      plan_name VARCHAR(64),
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS idx_leads_email_source ON leads(email, source);`;
+
   const tables = await sql`
     SELECT table_name 
     FROM information_schema.tables 

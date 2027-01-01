@@ -26,10 +26,19 @@ export async function POST() {
     }
 
     const spaces = await sql`
-      SELECT id, title, count, bg_gradient as "bgGradient", description
-      FROM spaces
-      WHERE user_id = ${user.id}
-      ORDER BY created_at ASC
+      SELECT
+        s.id,
+        s.title,
+        (
+          SELECT COUNT(*)::int
+          FROM documents d
+          WHERE d.user_id = s.user_id AND d.space = s.title
+        ) as count,
+        s.bg_gradient as "bgGradient",
+        s.description
+      FROM spaces s
+      WHERE s.user_id = ${user.id}
+      ORDER BY s.created_at ASC
     `;
 
     const documents = await sql`

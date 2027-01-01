@@ -31,6 +31,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const chaptersSection = document.getElementById("chapters-section");
   const chaptersList = document.getElementById("chapters-list");
   const btnCopySummary = document.getElementById("btn-copy-summary");
+  const btnSaveWorkspace = document.getElementById("btn-save-workspace");
 
   // Chat Elements
   const chatMessages = document.getElementById("chat-messages");
@@ -75,16 +76,17 @@ document.addEventListener("DOMContentLoaded", async () => {
   let currentQuizScore = 0;
   let currentFlashcardIndex = 0;
 
-  // Internal backend & web workspace endpoints
-  const apiUrl = "http://13.196.187.230";
-  const webAppUrl = "https://learnnova-taupe.vercel.app";
+  // Load configurable HTTPS web app endpoint (session-authenticated /api/backend proxy)
+  const storedCfg = await chrome.storage.local.get(["webAppUrl"]);
+  const webAppUrl = (storedCfg.webAppUrl || "https://learnnova-taupe.vercel.app").replace(/\/$/, "");
+  const apiUrl = `${webAppUrl}/api/backend`;
 
   async function checkServerHealth() {
     if (!sidepanelStatus) return;
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 2500);
-      const res = await fetch(`${apiUrl}/api/health`, { signal: controller.signal });
+      const res = await fetch(`${apiUrl}/health`, { signal: controller.signal, credentials: "include" });
       clearTimeout(timeout);
       if (res.ok) {
         sidepanelStatus.className = "status-badge status-online";
@@ -215,12 +217,16 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (isYouTube) {
         summaryLoadingText.textContent = "Fetching YouTube transcript & analyzing video...";
 
-        const res = await fetch(`${apiUrl}/api/youtube/summarize`, {
+        const res = await fetch(`${apiUrl}/youtube/summarize`, {
           method: "POST",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ url: currentTab.url }),
         });
 
+        if (res.status === 401) {
+          throw new Error(`Please sign in at ${webAppUrl}/signin to summarize with your LearnNova account.`);
+        }
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
           throw new Error(err.detail || err.error || `Server responded with ${res.status}`);
@@ -248,8 +254,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         activeContextData.pageText = pageText;
 
         // Ask AI tutor to generate structured summary
-        const res = await fetch(`${apiUrl}/api/chat/ask`, {
+        const res = await fetch(`${apiUrl}/chat/ask`, {
           method: "POST",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             message:
@@ -258,6 +265,9 @@ document.addEventListener("DOMContentLoaded", async () => {
           }),
         });
 
+        if (res.status === 401) {
+          throw new Error(`Please sign in at ${webAppUrl}/signin to summarize webpages.`);
+        }
         if (!res.ok) {
           throw new Error(`Failed to generate summary (${res.status})`);
         }
@@ -378,6 +388,60 @@ document.addEventListener("DOMContentLoaded", async () => {
     }, 1500);
   });
 
+  // Save Summary to LearnNova Web Workspace
+  if (btnSaveWorkspace) {
+    btnSaveWorkspace.addEventListener("click", async () => {
+      if (!activeContextData.summary) return;
+      const label = btnSaveWorkspace.querySelector("span");
+      btnSaveWorkspace.disabled = true;
+      label.textContent = "Saving...";
+      try {
+        const docId = `ext-${Date.now()}`;
+        const res = await fetch(`${webAppUrl}/api/workspace/documents`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            document: {
+              id: docId,
+              title: currentTab?.title || "Saved Extension Study",
+              type: isYouTube ? "youtube" : "text",
+              space: "Personal Workspace",
+              date: "Just now",
+              pagesOrDuration: isYouTube ? "Video" : "Webpage",
+              summaryText: activeContextData.summary,
+              fileUrl: currentTab?.url,
+            },
+          }),
+        });
+        if (res.status === 401) {
+          chrome.tabs.create({ url: `${webAppUrl}/signin` });
+          label.textContent = "Sign in";
+          return;
+        }
+        if (!res.ok) throw new Error("Failed to save");
+        await fetch(`${webAppUrl}/api/summaries`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            documentId: docId,
+            overview: activeContextData.summary,
+            keyIdeas: activeContextData.takeaways,
+          }),
+        }).catch(() => {});
+        label.textContent = "Saved!";
+      } catch {
+        label.textContent = "Retry";
+      } finally {
+        btnSaveWorkspace.disabled = false;
+        setTimeout(() => {
+          label.textContent = "Save";
+        }, 2000);
+      }
+    });
+  }
+
   // --------------------------------------------------------------------------
   // AI Tutor Chat
   // --------------------------------------------------------------------------
@@ -400,8 +464,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         currentTab?.title ||
         "";
 
-      const res = await fetch(`${apiUrl}/api/chat/ask`, {
+      const res = await fetch(`${apiUrl}/chat/ask`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: userText,
@@ -410,6 +475,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         }),
       });
 
+      if (res.status === 401) {
+        throw new Error(`Please sign in at ${webAppUrl}/signin first.`);
+      }
       if (!res.ok) {
         throw new Error(`Server returned ${res.status}`);
       }
@@ -450,9 +518,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (sender === "ai") {
       div.innerHTML = `
         <div class="bubble-avatar">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M5.2 4.5C6.3 4.5 7.2 5.4 7.2 6.5V11.8C7.2 14.5 9.4 16.7 12.1 16.7C13.2 16.7 14.1 17.6 14.1 18.7C14.1 19.8 13.2 20.7 12.1 20.7C7.2 20.7 3.2 16.7 3.2 11.8V6.5C3.2 5.4 4.1 4.5 5.2 4.5Z" />
-            <path d="M18.8 3.3C19.9 3.3 20.8 4.2 20.8 5.3V12.7C20.8 13.8 19.9 14.7 18.8 14.7C17.7 14.7 16.8 13.8 16.8 12.7V5.3C16.8 4.2 17.7 3.3 18.8 3.3Z" />
+          <svg width="12" height="12" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6.5 21V8L19.5 21V7" />
+            <circle cx="23" cy="7" r="2.8" fill="currentColor" stroke="none" />
           </svg>
         </div>
         <div class="bubble-body"><p>${escapeHtml(text)}</p></div>
@@ -507,8 +575,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         currentTab?.title ||
         "";
 
-      const res = await fetch(`${apiUrl}/api/study/quiz`, {
+      const res = await fetch(`${apiUrl}/study/quiz`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content, count: 4, difficulty: "medium" }),
       });
@@ -516,6 +585,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (!res.ok) throw new Error("Failed to generate quiz");
 
       const data = await res.json();
+      activeContextData.quizId = data.quizId || null;
       activeContextData.quizQuestions = data.questions || [];
       renderQuizQuestion(0);
     } catch (err) {
@@ -563,11 +633,39 @@ document.addEventListener("DOMContentLoaded", async () => {
     const nextBtn = quizCardWrapper.querySelector("#btn-next-question");
 
     optionBtns.forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const selectedIdx = Number(btn.getAttribute("data-index"));
-        const isCorrect = selectedIdx === (q.correctIndex ?? 0);
-
         optionBtns.forEach((b) => (b.disabled = true));
+
+        let isCorrect = selectedIdx === (q.correctIndex ?? 0);
+        let correctIdx = q.correctIndex ?? 0;
+        let explanationText = q.explanation || "Explanation verified.";
+
+        if (activeContextData.quizId) {
+          try {
+            const qIdKey = String(q.id ?? index + 1);
+            const submitRes = await fetch(`${apiUrl}/study/quiz/submit`, {
+              method: "POST",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                quizId: activeContextData.quizId,
+                answers: { [qIdKey]: selectedIdx },
+              }),
+            });
+            if (submitRes.ok) {
+              const graded = await submitRes.json();
+              const item = (graded.results || []).find((r) => r.id === (q.id ?? index + 1)) || graded.results?.[0];
+              if (item) {
+                isCorrect = Boolean(item.isCorrect);
+                correctIdx = item.correctAnswer;
+                explanationText = item.explanation || explanationText;
+              }
+            }
+          } catch {
+            // fallback to local if available
+          }
+        }
 
         if (isCorrect) {
           btn.classList.add("correct");
@@ -575,11 +673,12 @@ document.addEventListener("DOMContentLoaded", async () => {
           quizScore.textContent = `Score: ${currentQuizScore}`;
         } else {
           btn.classList.add("incorrect");
-          if (optionBtns[q.correctIndex ?? 0]) {
-            optionBtns[q.correctIndex ?? 0].classList.add("correct");
+          if (optionBtns[correctIdx]) {
+            optionBtns[correctIdx].classList.add("correct");
           }
         }
 
+        expDiv.textContent = explanationText;
         expDiv.classList.remove("hidden");
         nextBtn.classList.remove("hidden");
       });
@@ -617,8 +716,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         currentTab?.title ||
         "";
 
-      const res = await fetch(`${apiUrl}/api/study/flashcards`, {
+      const res = await fetch(`${apiUrl}/study/flashcards`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content, count: 5 }),
       });

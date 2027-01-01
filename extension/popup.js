@@ -14,9 +14,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   const summarizeBtnText = document.getElementById("summarize-btn-text");
   const btnOpenWebApp = document.getElementById("btn-open-webapp");
 
-  // Fixed backend & web app endpoints
-  const apiUrl = "http://13.196.187.230";
-  const webAppUrl = "https://learnnova-taupe.vercel.app";
+  // Load configurable web app endpoint (routes via session-authenticated /api/backend proxy)
+  const stored = await chrome.storage.local.get(["webAppUrl"]);
+  const webAppUrl = (stored.webAppUrl || "https://learnnova-taupe.vercel.app").replace(/\/$/, "");
+  const apiUrl = `${webAppUrl}/api/backend`;
 
   // Query Active Tab
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });

@@ -25,25 +25,31 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  FolderOpen
+  FolderOpen,
+  AlertCircle
 } from "lucide-react";
 import { LearnNovaLogo } from "@/components/Icons";
+import { askChatTutor, submitStudyQuiz, type DocumentChunk } from "@/lib/api";
+import { fetchUserWorkspace, type DocumentItem } from "@/lib/workspace";
 
 interface ContentPreset {
   id: string;
   title: string;
   subtitle: string;
-  type: "pdf" | "video" | "audio" | "paper";
+  type: "pdf" | "video" | "audio" | "paper" | "youtube" | "recording" | "text" | "notes";
   space: string;
   image: string;
   pagesOrDuration: string;
   summary: string;
   takeaways: string[];
-  flashcards: { id: number; front: string; back: string; known: boolean | null }[];
-  quiz: { question: string; options: string[]; correctIndex: number; explanation: string }[];
+  flashcards: { id: number | string; front: string; back: string; known: boolean | null }[];
+  quiz: { id?: number; question: string; options: string[]; correctIndex?: number; explanation?: string }[];
   podcast: { title: string; duration: string; script: string };
   initialNotes: string;
   youtubeId?: string;
+  chunks?: DocumentChunk[];
+  quizId?: string | null;
+  isWorkspaceDoc?: boolean;
 }
 
 const PRESETS: Record<string, ContentPreset> = {
@@ -357,12 +363,10 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const contentId = resolvedParams.id || "f0264fa07121";
 
-  // Preset or fallback
-  const content = PRESETS[contentId] || {
-    ...PRESETS["f0264fa07121"],
-    id: contentId,
-    title: `Study Session #${contentId.slice(0, 8)}`,
-  };
+  const presetMatch = PRESETS[contentId] || null;
+  const [content, setContent] = useState<ContentPreset | null>(presetMatch);
+  const [isLoadingContent, setIsLoadingContent] = useState(!presetMatch);
+  const [loadError, setLoadError] = useState("");
 
   // Study Mode Tabs
   const [activeTab, setActiveTab] = useState<"chat" | "flashcards" | "quiz" | "notes" | "podcast">("chat");
@@ -378,35 +382,221 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
   // Reader Zoom & Page State
   const [zoom, setZoom] = useState(100);
   const [currentPage, setCurrentPage] = useState(1);
-  const totalPages = 12;
+  const totalPages = content?.chunks?.length ? Math.max(1, content.chunks[content.chunks.length - 1].pageNumber) : 12;
 
   // Chat State
-  const [messages, setMessages] = useState<{ role: "ai" | "user"; text: string; citation?: string }[]>([
-    {
-      role: "ai",
-      text: `👋 Hi! I'm your LearnNova AI tutor for **"${content.title}"**. I've indexed your materials with exact citations. Ask me any question, or click a topic below!`,
-    },
-  ]);
+  const [messages, setMessages] = useState<{ role: "ai" | "user"; text: string; citation?: string }[]>(
+    presetMatch
+      ? [
+          {
+            role: "ai",
+            text: `👋 Hi! I'm your LearnNova AI tutor for **"${presetMatch.title}"**. Ask me any question about this material!`,
+          },
+        ]
+      : []
+  );
   const [chatInput, setChatInput] = useState("");
   const [isThinking, setIsThinking] = useState(false);
   const chatBottomRef = useRef<HTMLDivElement>(null);
 
   // Flashcards State
-  const [cards, setCards] = useState(content.flashcards);
+  const [cards, setCards] = useState(presetMatch?.flashcards || []);
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
   const [isCardFlipped, setIsCardFlipped] = useState(false);
 
   // Quiz State
   const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
   const [quizSubmitted, setQuizSubmitted] = useState(false);
+  const [serverQuizResult, setServerQuizResult] = useState<{
+    score: number;
+    total: number;
+    percentage: number;
+    graded: { id: number; correctAnswer: number; isCorrect: boolean; explanation: string }[];
+  } | null>(null);
 
   // Podcast / Audio State
   const [isPlayingPodcast, setIsPlayingPodcast] = useState(false);
   const [podcastSpeed, setPodcastSpeed] = useState<1 | 1.25 | 1.5>(1);
 
   // Notes State
-  const [notes, setNotes] = useState(content.initialNotes);
-  const [noteStatus, setNoteStatus] = useState<"Saved" | "Saving">("Saved");
+  const [notes, setNotes] = useState(presetMatch?.initialNotes || "");
+  const [noteStatus, setNoteStatus] = useState<"Saved" | "Saving" | "Unsaved">("Saved");
+  const noteSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Load real workspace document or YouTube preview when not a static preset
+  useEffect(() => {
+    if (PRESETS[contentId]) return;
+    let active = true;
+
+    const loadDynamicContent = async () => {
+      setIsLoadingContent(true);
+      setLoadError("");
+
+      // 1. Try loading authenticated workspace document
+      try {
+        const ws = await fetchUserWorkspace();
+        const doc = ws.documents.find((d: DocumentItem) => d.id === contentId);
+        if (doc && active) {
+          const [chunksRes, notesRes, chatsRes, cardsRes, quizRes] = await Promise.all([
+            fetch(`/api/chunks?documentId=${encodeURIComponent(doc.id)}`).catch(() => null),
+            fetch(`/api/notes?documentId=${encodeURIComponent(doc.id)}`).catch(() => null),
+            fetch(`/api/chats?documentId=${encodeURIComponent(doc.id)}`).catch(() => null),
+            fetch(`/api/flashcards?documentId=${encodeURIComponent(doc.id)}`).catch(() => null),
+            fetch(`/api/quizzes?documentId=${encodeURIComponent(doc.id)}`).catch(() => null),
+          ]);
+
+          const chunksData = chunksRes?.ok ? await chunksRes.json() : { chunks: [] };
+          const notesData = notesRes?.ok ? await notesRes.json() : { notes: [] };
+          const chatsData = chatsRes?.ok ? await chatsRes.json() : { messages: [] };
+          const cardsData = cardsRes?.ok ? await cardsRes.json() : { flashcards: [] };
+          const quizData = quizRes?.ok ? await quizRes.json() : { quizId: null, questions: [] };
+
+          const ytMatch = doc.fileUrl?.match(/(?:v=|\/embed\/|\/watch\?v=|youtu\.be\/|\/v\/)([^&?#/]+)/);
+          const loadedNotes = notesData.notes?.[0]?.content || `# ${doc.title}\n\n${doc.summaryText}`;
+          const loadedContent: ContentPreset = {
+            id: doc.id,
+            title: doc.title,
+            subtitle: doc.summaryText.slice(0, 140),
+            type: doc.type === "youtube" ? "video" : doc.type,
+            youtubeId: ytMatch?.[1],
+            space: doc.space,
+            image: "/pic.webp",
+            pagesOrDuration: doc.pagesOrDuration,
+            summary: doc.summaryText,
+            takeaways: doc.summaryText
+              .split(/(?<=[.?!])\s+/)
+              .map((s) => s.trim())
+              .filter((s) => s.length > 20)
+              .slice(0, 4),
+            flashcards: (cardsData.flashcards || []).map((f: { id: string | number; front: string; back: string; mastery?: number }) => ({
+              id: f.id,
+              front: f.front,
+              back: f.back,
+              known: f.mastery && f.mastery >= 2 ? true : null,
+            })),
+            quiz: quizData.questions || [],
+            quizId: quizData.quizId || null,
+            podcast: {
+              title: `${doc.title} Audio Study Summary`,
+              duration: doc.pagesOrDuration,
+              script: `Welcome to this LearnNova audio study breakdown of ${doc.title}. ${doc.summaryText}`,
+            },
+            initialNotes: loadedNotes,
+            chunks: chunksData.chunks || [],
+            isWorkspaceDoc: true,
+          };
+
+          if (!active) return;
+          setContent(loadedContent);
+          setCards(loadedContent.flashcards);
+          setNotes(loadedNotes);
+          setMessages(
+            chatsData.messages?.length > 0
+              ? chatsData.messages.map((m: { sender: string; text: string }) => ({
+                  role: m.sender === "user" ? "user" : "ai",
+                  text: m.text,
+                }))
+              : [
+                  {
+                    role: "ai",
+                    text: `👋 Hi! I'm your LearnNova AI tutor for **"${doc.title}"**. Ask me anything!`,
+                  },
+                ]
+          );
+          setIsLoadingContent(false);
+          return;
+        }
+      } catch {
+        // Not signed in or workspace lookup failed — fall through to YouTube preview
+      }
+
+      // 2. If ID is an 11-char YouTube ID, fetch real summary via /api/youtube-preview
+      if (/^[a-zA-Z0-9_-]{11}$/.test(contentId)) {
+        try {
+          const res = await fetch("/api/youtube-preview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "summarize", videoId: contentId }),
+          });
+          if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            throw new Error(errJson.error || errJson.detail || `Failed to summarize video (${res.status})`);
+          }
+          const yt = await res.json();
+          const ytContent: ContentPreset = {
+            id: contentId,
+            youtubeId: yt.youtubeId || contentId,
+            title: yt.title || `YouTube Lecture (${contentId})`,
+            subtitle: yt.channel || "YouTube",
+            type: "video",
+            space: "YouTube Summarizer",
+            image: `https://i.ytimg.com/vi/${contentId}/hqdefault.jpg`,
+            pagesOrDuration: yt.duration || "Video",
+            summary: yt.summary || "",
+            takeaways: yt.keyTakeaways || [],
+            flashcards: (yt.flashcards || []).map((f: { id?: number; front: string; back: string }, i: number) => ({
+              id: f.id || i + 1,
+              front: f.front,
+              back: f.back,
+              known: null,
+            })),
+            quiz: yt.quizQuestions || [],
+            podcast: {
+              title: `${yt.title || "Lecture"} Audio Summary`,
+              duration: yt.duration || "Video",
+              script: `Welcome to this LearnNova audio study summary of ${yt.title}. ${yt.summary}`,
+            },
+            initialNotes: `# ${yt.title}\n\n${yt.summary}\n\n## Key Takeaways\n${(yt.keyTakeaways || []).map((t: string) => `- ${t}`).join("\n")}`,
+            chunks: (yt.chapters || []).map((ch: { time: string; title: string; summary: string }, idx: number) => ({
+              pageNumber: idx + 1,
+              chunkIndex: idx,
+              content: `[${ch.time}] ${ch.title}: ${ch.summary}`,
+            })),
+          };
+          if (!active) return;
+          setContent(ytContent);
+          setCards(ytContent.flashcards);
+          setNotes(ytContent.initialNotes);
+          setMessages([
+            {
+              role: "ai",
+              text: `👋 Hi! I'm your LearnNova AI tutor for **"${ytContent.title}"**. Ask me anything about this video!`,
+            },
+          ]);
+          setIsLoadingContent(false);
+          return;
+        } catch (err) {
+          if (active) {
+            setLoadError(err instanceof Error ? err.message : "Could not load video summary.");
+            setIsLoadingContent(false);
+          }
+          return;
+        }
+      }
+
+      if (active) {
+        setLoadError("Study session not found. Open a document from your Workspace or summarize a YouTube URL.");
+        setIsLoadingContent(false);
+      }
+    };
+
+    loadDynamicContent();
+    return () => {
+      active = false;
+    };
+  }, [contentId]);
+
+  // Stop speech synthesis if unmounting
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      if (noteSaveTimerRef.current) {
+        clearTimeout(noteSaveTimerRef.current);
+      }
+    };
+  }, []);
 
   // Auto-scroll chat
   useEffect(() => {
@@ -433,44 +623,114 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
     }
   };
 
-  // Chat submission
-  const handleSendMessage = (e?: React.FormEvent) => {
+  // Chat submission via real backend (workspace proxy or public preview)
+  const handleSendMessage = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const query = chatInput.trim();
-    if (!query) return;
+    if (!query || !content) return;
+
+    const historySnapshot = messages.slice(-6).map((m) => ({
+      sender: m.role === "user" ? ("user" as const) : ("ai" as const),
+      text: m.text,
+    }));
 
     setMessages((prev) => [...prev, { role: "user", text: query }]);
     setChatInput("");
     setIsThinking(true);
 
-    setTimeout(() => {
-      let reply = `In **${content.title}**, this concept is tied directly to how information transfers accurately in molecular systems. mRNA codons provide the blueprint, while tRNA and ribosomes catalyze synthesis without ambiguity.`;
-      let citation = "Page 1 • Slide 11";
+    try {
+      let replyText = "";
+      let citationStr: string | undefined;
 
-      if (query.toLowerCase().includes("trna")) {
-        reply = "Transfer RNA (tRNA) acts as the molecular adaptor. It features an anticodon loop that base-pairs complementarily with mRNA codons, while holding the specified amino acid at its 3' CCA stem.";
-        citation = "Page 3 • Slide 14";
-      } else if (query.toLowerCase().includes("codon")) {
-        reply = "Codons are consecutive triplets of nucleotides on mRNA. There are 64 possible triplet combinations (4³), where 61 specify amino acids and 3 serve as termination stop codons (UAA, UAG, UGA).";
-        citation = "Page 2 • Table 11.2";
-      } else if (query.toLowerCase().includes("aug") || query.toLowerCase().includes("start")) {
-        reply = "AUG is the universal initiator codon. It signals the ribosome to assemble at the translation start site and incorporates Methionine as the first amino acid.";
-        citation = "Page 4 • Initiation Complex";
+      if (content.isWorkspaceDoc) {
+        fetch("/api/chats", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ documentId: content.id, sender: "user", text: query }),
+        }).catch(() => {});
+
+        const res = await askChatTutor({
+          message: query,
+          context: `${content.title}: ${content.summary}`,
+          chunks: content.chunks?.length ? content.chunks : undefined,
+          history: historySnapshot,
+        });
+        replyText = res.reply;
+        if (res.citations?.length) {
+          citationStr = `Page ${res.citations[0].pageNumber}`;
+        }
+
+        fetch("/api/chats", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            documentId: content.id,
+            sender: "ai",
+            text: replyText,
+            citations: res.citations,
+          }),
+        }).catch(() => {});
+      } else {
+        const res = await fetch("/api/youtube-preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "chat",
+            message: query,
+            context: `${content.title}\n\n${content.summary}\n\n${content.takeaways.join("\n")}`,
+            chunks: content.chunks,
+            history: historySnapshot,
+          }),
+        });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          throw new Error(errJson.error || "AI tutor is unavailable right now.");
+        }
+        const data = await res.json();
+        replyText = data.reply;
+        if (data.citations?.length) {
+          citationStr = `Page ${data.citations[0].pageNumber}`;
+        }
       }
 
-      setMessages((prev) => [...prev, { role: "ai", text: reply, citation }]);
+      setMessages((prev) => [...prev, { role: "ai", text: replyText, citation: citationStr }]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "ai",
+          text: `⚠️ ${err instanceof Error ? err.message : "Failed to reach AI Tutor."}`,
+        },
+      ]);
+    } finally {
       setIsThinking(false);
-    }, 700);
+    }
   };
 
   // Flashcard rating
-  const handleRateCard = (known: boolean) => {
+  const handleRateCard = async (known: boolean) => {
+    const activeCard = cards[currentCardIndex];
+    if (!activeCard) return;
+
     setCards((prev) =>
       prev.map((c, i) => (i === currentCardIndex ? { ...c, known } : c))
     );
     setIsCardFlipped(false);
     if (currentCardIndex < cards.length - 1) {
       setCurrentCardIndex((prev) => prev + 1);
+    }
+
+    if (content?.isWorkspaceDoc && typeof activeCard.id === "string") {
+      fetch("/api/flashcards", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "review",
+          documentId: content.id,
+          cardId: activeCard.id,
+          known,
+        }),
+      }).catch(() => {});
     }
   };
 
@@ -480,7 +740,47 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
     setQuizAnswers((prev) => ({ ...prev, [qIdx]: optIdx }));
   };
 
+  const handleSubmitPracticeQuiz = async () => {
+    if (!content) return;
+    if (content.isWorkspaceDoc && content.quizId) {
+      try {
+        const answersById: Record<string, number> = {};
+        content.quiz.forEach((q, idx) => {
+          if (typeof quizAnswers[idx] === "number") {
+            answersById[String(q.id ?? idx + 1)] = quizAnswers[idx];
+          }
+        });
+        const res = await submitStudyQuiz({
+          quizId: content.quizId,
+          documentId: content.id,
+          answers: answersById,
+        });
+        setServerQuizResult({
+          score: res.score,
+          total: res.totalQuestions,
+          percentage: res.percentage,
+          graded: res.results,
+        });
+        setQuizSubmitted(true);
+        return;
+      } catch {
+        // fall through to local scoring only if non-server
+      }
+    }
+    setQuizSubmitted(true);
+  };
+
   const calculateQuizScore = () => {
+    if (serverQuizResult) {
+      return {
+        score: serverQuizResult.score,
+        total: serverQuizResult.total,
+        percentage: serverQuizResult.percentage,
+      };
+    }
+    if (!content || content.quiz.length === 0) {
+      return { score: 0, total: 0, percentage: 0 };
+    }
     let correct = 0;
     content.quiz.forEach((q, idx) => {
       if (quizAnswers[idx] === q.correctIndex) correct++;
@@ -491,6 +791,59 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
       percentage: Math.round((correct / content.quiz.length) * 100),
     };
   };
+
+  const handleTogglePodcastPlayback = (overrideSpeed?: 1 | 1.25 | 1.5) => {
+    if (!content || typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setIsPlayingPodcast((prev) => !prev);
+      return;
+    }
+
+    const rate = overrideSpeed ?? podcastSpeed;
+    const synth = window.speechSynthesis;
+
+    if (isPlayingPodcast && !overrideSpeed) {
+      synth.cancel();
+      setIsPlayingPodcast(false);
+      return;
+    }
+
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(content.podcast.script);
+    utterance.rate = rate;
+    utterance.onend = () => setIsPlayingPodcast(false);
+    utterance.onerror = () => setIsPlayingPodcast(false);
+    synth.speak(utterance);
+    setIsPlayingPodcast(true);
+  };
+
+  if (isLoadingContent) {
+    return (
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center space-y-3 font-sans">
+        <div className="w-8 h-8 border-2 border-neutral-300 border-t-neutral-900 rounded-full animate-spin" />
+        <p className="text-xs text-neutral-500 font-medium">Loading LearnNova Study Suite...</p>
+      </div>
+    );
+  }
+
+  if (!content) {
+    return (
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center p-6 text-center space-y-4 font-sans">
+        <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
+          <AlertCircle className="w-6 h-6" />
+        </div>
+        <h1 className="text-xl font-semibold text-neutral-900">Study Session Unavailable</h1>
+        <p className="text-sm text-neutral-500 max-w-md">{loadError || "Could not find this study item."}</p>
+        <div className="flex items-center gap-3 pt-2">
+          <Link href="/app" className="px-5 py-2.5 rounded-full bg-neutral-950 text-white text-xs font-semibold">
+            Open Workspace
+          </Link>
+          <Link href="/youtube-summarizer" className="px-5 py-2.5 rounded-full border border-neutral-200 text-neutral-800 text-xs font-semibold">
+            YouTube Summarizer
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-screen w-full bg-white text-neutral-900 select-none overflow-hidden font-sans">
@@ -667,6 +1020,21 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
                     className="w-full h-full border-0"
                   />
                 </div>
+              ) : content.chunks && content.chunks.length > 0 ? (
+                <div className="bg-white rounded-2xl shadow-xl border border-neutral-300/80 p-6 sm:p-8 max-w-[820px] w-full space-y-4">
+                  <div className="flex items-center justify-between text-xs font-mono text-neutral-400 border-b border-neutral-100 pb-2">
+                    <span className="font-semibold text-neutral-700 bg-neutral-100 px-2 py-0.5 rounded">
+                      Page {currentPage}
+                    </span>
+                    <span>{content.title}</span>
+                  </div>
+                  <div className="text-sm text-neutral-800 leading-relaxed whitespace-pre-line space-y-3">
+                    {content.chunks
+                      .filter((c) => c.pageNumber === currentPage)
+                      .map((c) => c.content)
+                      .join("\n\n") || content.summary}
+                  </div>
+                </div>
               ) : (
                 <div className="bg-white rounded-2xl shadow-xl border border-neutral-300/80 overflow-hidden max-w-[820px] aspect-[16/10] relative flex items-center justify-center">
                   <img
@@ -795,8 +1163,11 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
 
               {/* Suggested Quick Question Prompts */}
               <div className="px-4 py-2 border-t border-neutral-100 flex gap-2 overflow-x-auto no-scrollbar">
-                {["Explain triplet codons simply", "What is the role of tRNA?", "What is the universal start codon?"].map(
-                  (prompt, pIdx) => (
+                {[
+                  `Summarize the core argument of "${content.title}"`,
+                  "Explain the key concepts simply",
+                  "What are the top exam questions?",
+                ].map((prompt, pIdx) => (
                     <button
                       key={pIdx}
                       onClick={() => {
@@ -835,69 +1206,80 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
           {/* TAB 2: Flashcards */}
           {activeTab === "flashcards" && (
             <div className="flex-1 flex flex-col p-6 items-center justify-between bg-[#fafafa]">
-              <div className="w-full flex items-center justify-between text-xs text-neutral-500 font-medium mb-4">
-                <span>Card {currentCardIndex + 1} of {cards.length}</span>
-                <span className="text-emerald-700 font-semibold">Active Recall Review</span>
-              </div>
-
-              {/* 3D Flip Card */}
-              <div
-                onClick={() => setIsCardFlipped(!isCardFlipped)}
-                className="w-full max-w-md aspect-[1.5/1] bg-white rounded-3xl border border-neutral-200/90 shadow-md p-8 flex flex-col justify-between cursor-pointer hover:shadow-lg transition-all duration-300 relative text-center"
-              >
-                <div className="text-[11px] uppercase tracking-wider font-semibold text-neutral-400">
-                  {isCardFlipped ? "Answer" : "Question (Click to flip)"}
+              {cards.length === 0 ? (
+                <div className="m-auto text-center space-y-2 text-xs text-neutral-500">
+                  <p>No flashcards generated for this item yet.</p>
+                  <Link href="/app" className="text-neutral-900 font-semibold underline">
+                    Open Workspace to generate cards
+                  </Link>
                 </div>
+              ) : (
+                <>
+                  <div className="w-full flex items-center justify-between text-xs text-neutral-500 font-medium mb-4">
+                    <span>Card {currentCardIndex + 1} of {cards.length}</span>
+                    <span className="text-emerald-700 font-semibold">Active Recall Review</span>
+                  </div>
 
-                <div className="text-base sm:text-lg font-medium text-neutral-900 leading-relaxed my-auto">
-                  {isCardFlipped ? cards[currentCardIndex].back : cards[currentCardIndex].front}
-                </div>
-
-                <div className="text-xs text-neutral-400">
-                  {isCardFlipped ? "Click to see question" : "Tap card to flip"}
-                </div>
-              </div>
-
-              {/* Active Recall Buttons */}
-              <div className="w-full max-w-md space-y-3 pt-6">
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    onClick={() => handleRateCard(false)}
-                    className="py-3 px-4 rounded-2xl bg-white border border-neutral-200 hover:bg-amber-50 hover:border-amber-300 text-amber-900 font-medium text-sm transition-all cursor-pointer shadow-2xs"
+                  {/* 3D Flip Card */}
+                  <div
+                    onClick={() => setIsCardFlipped(!isCardFlipped)}
+                    className="w-full max-w-md aspect-[1.5/1] bg-white rounded-3xl border border-neutral-200/90 shadow-md p-8 flex flex-col justify-between cursor-pointer hover:shadow-lg transition-all duration-300 relative text-center"
                   >
-                    Still Learning
-                  </button>
-                  <button
-                    onClick={() => handleRateCard(true)}
-                    className="py-3 px-4 rounded-2xl bg-neutral-950 hover:bg-neutral-800 text-white font-medium text-sm transition-all cursor-pointer shadow-xs"
-                  >
-                    Got It Right
-                  </button>
-                </div>
+                    <div className="text-[11px] uppercase tracking-wider font-semibold text-neutral-400">
+                      {isCardFlipped ? "Answer" : "Question (Click to flip)"}
+                    </div>
 
-                <div className="flex justify-between items-center text-xs text-neutral-500 pt-2">
-                  <button
-                    onClick={() => {
-                      setIsCardFlipped(false);
-                      setCurrentCardIndex((i) => Math.max(0, i - 1));
-                    }}
-                    disabled={currentCardIndex === 0}
-                    className="hover:text-black disabled:opacity-30 cursor-pointer"
-                  >
-                    ← Previous card
-                  </button>
-                  <button
-                    onClick={() => {
-                      setIsCardFlipped(false);
-                      setCurrentCardIndex((i) => Math.min(cards.length - 1, i + 1));
-                    }}
-                    disabled={currentCardIndex === cards.length - 1}
-                    className="hover:text-black disabled:opacity-30 cursor-pointer"
-                  >
-                    Next card →
-                  </button>
-                </div>
-              </div>
+                    <div className="text-base sm:text-lg font-medium text-neutral-900 leading-relaxed my-auto">
+                      {isCardFlipped ? cards[currentCardIndex].back : cards[currentCardIndex].front}
+                    </div>
+
+                    <div className="text-xs text-neutral-400">
+                      {isCardFlipped ? "Click to see question" : "Tap card to flip"}
+                    </div>
+                  </div>
+
+                  {/* Active Recall Buttons */}
+                  <div className="w-full max-w-md space-y-3 pt-6">
+                    <div className="grid grid-cols-2 gap-3">
+                      <button
+                        onClick={() => handleRateCard(false)}
+                        className="py-3 px-4 rounded-2xl bg-white border border-neutral-200 hover:bg-amber-50 hover:border-amber-300 text-amber-900 font-medium text-sm transition-all cursor-pointer shadow-2xs"
+                      >
+                        Still Learning
+                      </button>
+                      <button
+                        onClick={() => handleRateCard(true)}
+                        className="py-3 px-4 rounded-2xl bg-neutral-950 hover:bg-neutral-800 text-white font-medium text-sm transition-all cursor-pointer shadow-xs"
+                      >
+                        Got It Right
+                      </button>
+                    </div>
+
+                    <div className="flex justify-between items-center text-xs text-neutral-500 pt-2">
+                      <button
+                        onClick={() => {
+                          setIsCardFlipped(false);
+                          setCurrentCardIndex((i) => Math.max(0, i - 1));
+                        }}
+                        disabled={currentCardIndex === 0}
+                        className="hover:text-black disabled:opacity-30 cursor-pointer"
+                      >
+                        ← Previous card
+                      </button>
+                      <button
+                        onClick={() => {
+                          setIsCardFlipped(false);
+                          setCurrentCardIndex((i) => Math.min(cards.length - 1, i + 1));
+                        }}
+                        disabled={currentCardIndex === cards.length - 1}
+                        className="hover:text-black disabled:opacity-30 cursor-pointer"
+                      >
+                        Next card →
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           )}
 
@@ -918,6 +1300,10 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
 
               {content.quiz.map((q, qIdx) => {
                 const selected = quizAnswers[qIdx];
+                const gradedRow = serverQuizResult?.graded.find((g) => g.id === (q.id ?? qIdx + 1));
+                const effectiveCorrectIdx = gradedRow?.correctAnswer ?? q.correctIndex;
+                const effectiveExplanation = gradedRow?.explanation ?? q.explanation;
+
                 return (
                   <div key={qIdx} className="bg-[#f8f9fa] rounded-2xl p-5 border border-neutral-200/80 space-y-3">
                     <div className="text-sm font-semibold text-neutral-900 leading-snug">
@@ -927,7 +1313,7 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
                     <div className="space-y-2">
                       {q.options.map((opt, optIdx) => {
                         const isChosen = selected === optIdx;
-                        const isCorrect = q.correctIndex === optIdx;
+                        const isCorrect = effectiveCorrectIdx === optIdx;
                         let optStyle = "bg-white border-neutral-200 text-neutral-800 hover:border-neutral-400";
 
                         if (quizSubmitted) {
@@ -953,9 +1339,9 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
                       })}
                     </div>
 
-                    {quizSubmitted && (
+                    {quizSubmitted && effectiveExplanation && (
                       <div className="pt-2 text-xs text-neutral-600 leading-relaxed border-t border-neutral-200/70">
-                        <strong className="text-neutral-900 font-semibold">Explanation:</strong> {q.explanation}
+                        <strong className="text-neutral-900 font-semibold">Explanation:</strong> {effectiveExplanation}
                       </div>
                     )}
                   </div>
@@ -966,8 +1352,8 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
                 {!quizSubmitted ? (
                   <button
                     type="button"
-                    onClick={() => setQuizSubmitted(true)}
-                    disabled={Object.keys(quizAnswers).length === 0}
+                    onClick={handleSubmitPracticeQuiz}
+                    disabled={Object.keys(quizAnswers).length === 0 || content.quiz.length === 0}
                     className="w-full py-3.5 rounded-full bg-neutral-950 hover:bg-neutral-800 disabled:opacity-40 text-white font-semibold text-sm transition-all shadow-xs cursor-pointer"
                   >
                     Submit Practice Exam
@@ -978,6 +1364,7 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
                     onClick={() => {
                       setQuizAnswers({});
                       setQuizSubmitted(false);
+                      setServerQuizResult(null);
                     }}
                     className="w-full py-3.5 rounded-full bg-white hover:bg-neutral-100 border border-neutral-300 text-neutral-900 font-semibold text-sm transition-all shadow-2xs cursor-pointer"
                   >
@@ -999,9 +1386,28 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
               <textarea
                 value={notes}
                 onChange={(e) => {
-                  setNotes(e.target.value);
-                  setNoteStatus("Saving");
-                  setTimeout(() => setNoteStatus("Saved"), 800);
+                  const nextVal = e.target.value;
+                  setNotes(nextVal);
+                  setNoteStatus(content.isWorkspaceDoc ? "Saving" : "Saved");
+                  if (noteSaveTimerRef.current) clearTimeout(noteSaveTimerRef.current);
+                  if (content.isWorkspaceDoc) {
+                    noteSaveTimerRef.current = setTimeout(async () => {
+                      try {
+                        const res = await fetch("/api/notes", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            documentId: content.id,
+                            title: `${content.title} Notes`,
+                            content: nextVal,
+                          }),
+                        });
+                        setNoteStatus(res.ok ? "Saved" : "Unsaved");
+                      } catch {
+                        setNoteStatus("Unsaved");
+                      }
+                    }, 900);
+                  }
                 }}
                 className="flex-1 w-full bg-[#f8f9fa] border border-neutral-200/80 rounded-2xl p-4 text-xs sm:text-sm font-mono leading-relaxed text-neutral-900 focus:outline-none focus:border-neutral-900 resize-none"
                 placeholder="Type your notes here in Markdown..."
@@ -1056,6 +1462,9 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
                       const speeds: (1 | 1.25 | 1.5)[] = [1, 1.25, 1.5];
                       const next = speeds[(speeds.indexOf(podcastSpeed) + 1) % speeds.length];
                       setPodcastSpeed(next);
+                      if (isPlayingPodcast) {
+                        handleTogglePodcastPlayback(next);
+                      }
                     }}
                     className="px-2.5 py-1 rounded-md bg-neutral-100 text-xs font-semibold text-neutral-700 hover:bg-neutral-200 cursor-pointer"
                   >
@@ -1063,8 +1472,9 @@ function ContentStudyView({ params }: { params: Promise<{ id: string }> }) {
                   </button>
 
                   <button
-                    onClick={() => setIsPlayingPodcast(!isPlayingPodcast)}
+                    onClick={() => handleTogglePodcastPlayback()}
                     className="w-12 h-12 rounded-full bg-neutral-950 hover:bg-neutral-800 text-white flex items-center justify-center shadow-md transition-all active:scale-95 cursor-pointer"
+                    aria-label={isPlayingPodcast ? "Pause audio summary" : "Play audio summary"}
                   >
                     {isPlayingPodcast ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
                   </button>

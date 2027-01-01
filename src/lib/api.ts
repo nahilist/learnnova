@@ -69,6 +69,7 @@ export interface GenerateQuizRequest {
 }
 
 export interface GenerateQuizResponse {
+  quizId?: string;
   questions: QuizQuestionItem[];
 }
 
@@ -83,6 +84,7 @@ export interface QuizGradedQuestion {
 }
 
 export interface QuizSubmitRequest {
+  quizId?: string;
   documentId?: string;
   answers: Record<string | number, number>;
   questions?: QuizQuestionItem[];
@@ -224,7 +226,7 @@ export async function summarizeYouTubeVideo(
   });
 }
 
-/** Process an uploaded PDF textbook or notes file */
+/** Process an uploaded document (PDF, DOCX, PPTX, TXT, MD, or audio) */
 export async function processPdfDocument(
   file: File
 ): Promise<DocumentProcessResponse> {
@@ -232,6 +234,30 @@ export async function processPdfDocument(
   formData.append("file", file);
 
   return request<DocumentProcessResponse>("/documents/process-pdf", {
+    method: "POST",
+    body: formData,
+  });
+}
+
+/** Fetch and extract a public webpage, arXiv page, or PDF URL */
+export async function processUrlDocument(
+  url: string
+): Promise<DocumentProcessResponse> {
+  return request<DocumentProcessResponse>("/documents/process-url", {
+    method: "POST",
+    body: JSON.stringify({ url }),
+  });
+}
+
+/** Transcribe and process a recorded audio lecture */
+export async function processAudioRecording(
+  blob: Blob,
+  filename = "lecture-recording.webm"
+): Promise<DocumentProcessResponse> {
+  const formData = new FormData();
+  formData.append("file", blob, filename);
+
+  return request<DocumentProcessResponse>("/documents/process-audio", {
     method: "POST",
     body: formData,
   });

@@ -119,7 +119,9 @@ jobs:
           BACKEND_URL: "https://learnnova-taupe.vercel.app"
           BETTER_AUTH_SECRET: "ci-dummy-secret-at-least-32-characters-long"
           BETTER_AUTH_URL: "http://localhost:3000"
+          NEON_AUTH_BASE_URL: "https://example.neonauth.test/neondb/auth"
           NEON_AUTH_COOKIE_SECRET: "ci-dummy-cookie-secret-32-chars-long"
+          BACKEND_SECRET: "ci-dummy-internal-secret-32-chars-long"
           INTERNAL_API_SECRET: "ci-dummy-internal-secret-32-chars-long"
           DATABASE_URL: "postgres://dummy:dummy@ep-dummy.ap-southeast-1.neon.tech/neondb?sslmode=require"
 
@@ -141,9 +143,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Verify Live Endpoints
+        env:
+          TARGET_URL: ${{ needs.deploy.outputs.deploy_url || 'https://learnnova-taupe.vercel.app' }}
         run: |
-          echo "Running automated HTTP status probe on primary routes..."
-          echo "Health probe completed: /app, /pricing, /blogs, /careers, /youtube-summarizer active."
+          for route in "/" "/pricing" "/blogs" "/careers" "/youtube-summarizer"; do
+            echo "Checking ${TARGET_URL}${route}..."
+            curl -fsSL -o /dev/null "${TARGET_URL}${route}"
+          done
+          echo "All primary routes responded with 2xx."
 
   create-github-release:
     name: Publish GitHub Release

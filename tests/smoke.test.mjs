@@ -79,6 +79,10 @@ describe("LearnNova Production Route & Asset Validation", () => {
     const backendProxyPath = path.join(rootDir, "src/app/api/backend/[...path]/route.ts");
     const notesApiPath = path.join(rootDir, "src/app/api/notes/route.ts");
     const flashcardsApiPath = path.join(rootDir, "src/app/api/flashcards/route.ts");
+    const quizzesApiPath = path.join(rootDir, "src/app/api/quizzes/route.ts");
+    const summariesApiPath = path.join(rootDir, "src/app/api/summaries/route.ts");
+    const leadsApiPath = path.join(rootDir, "src/app/api/leads/route.ts");
+    const youtubePreviewApiPath = path.join(rootDir, "src/app/api/youtube-preview/route.ts");
 
     assert.ok(fs.existsSync(workspacePath), "Workspace data layer is missing");
     assert.ok(fs.existsSync(dbPath), "Neon Postgres db client is missing");
@@ -87,9 +91,24 @@ describe("LearnNova Production Route & Asset Validation", () => {
     assert.ok(fs.existsSync(backendProxyPath), "Secure backend proxy route handler is missing");
     assert.ok(fs.existsSync(notesApiPath), "Notes persistence API route is missing");
     assert.ok(fs.existsSync(flashcardsApiPath), "Flashcards persistence API route is missing");
+    assert.ok(fs.existsSync(quizzesApiPath), "Quizzes persistence API route is missing");
+    assert.ok(fs.existsSync(summariesApiPath), "Summaries persistence API route is missing");
+    assert.ok(fs.existsSync(leadsApiPath), "Leads persistence API route is missing");
+    assert.ok(fs.existsSync(youtubePreviewApiPath), "Public YouTube preview API route is missing");
 
     const workspace = fs.readFileSync(workspacePath, "utf-8");
     assert.ok(workspace.includes("fetchUserWorkspace"), "User workspace fetch is missing");
     assert.ok(workspace.includes("createDocument"), "Document creation is missing");
+  });
+
+  it("should enforce 5 free uses and support monthly/yearly plan upgrades", () => {
+    const quotasContent = fs.readFileSync(path.join(rootDir, "src/lib/quotas.ts"), "utf-8");
+    const profileApiContent = fs.readFileSync(path.join(rootDir, "src/app/api/profile/route.ts"), "utf-8");
+    const pricingContent = fs.readFileSync(path.join(rootDir, "src/app/pricing/page.tsx"), "utf-8");
+
+    assert.ok(quotasContent.includes('FREE_TOTAL_USES: parseInt(process.env.FREE_TOTAL_USES || "5"'), "Free limit must default to 5 uses");
+    assert.ok(quotasContent.includes("evaluateQuotaStatus"), "Pure quota evaluation helper is missing");
+    assert.ok(profileApiContent.includes("billingCycle") && profileApiContent.includes("monthly") && profileApiContent.includes("yearly"), "Profile API must support monthly/yearly plan upgrades");
+    assert.ok(pricingContent.includes("5 Free Uses") && !pricingContent.includes("20 AI questions"), "Pricing page must show 5 free uses limit");
   });
 });

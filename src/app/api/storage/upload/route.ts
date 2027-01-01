@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { storage } from "@/lib/storage";
 import { requireAuthUser } from "@/lib/auth/session";
-import { checkAndIncrementUploadQuota, QUOTA_LIMITS } from "@/lib/quotas";
+import { getUploadQuotaStatus, QUOTA_LIMITS, recordStorageBytes } from "@/lib/quotas";
 
 const ALLOWED_MIME_TYPES = new Set([
   "application/pdf",
@@ -9,10 +9,14 @@ const ALLOWED_MIME_TYPES = new Set([
   "text/markdown",
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "audio/mpeg",
   "audio/mp3",
   "audio/wav",
+  "audio/webm",
+  "audio/ogg",
   "video/mp4",
+  "video/webm",
   "application/octet-stream",
 ]);
 
@@ -31,11 +35,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "No file provided in form data." }, { status: 400 });
     }
 
-    // 1. File size check
-    if (file.size > QUOTA_LIMITS.MAX_FILE_BYTES) {
+    // 1. File size ceiling check
+    if (file.size > QUOTA_LIMITS.MAX_PRO_FILE_BYTES) {
       return NextResponse.json(
         {
-          error: `File exceeds maximum allowed size of 10 MB (${(file.size / (1024 * 1024)).toFixed(1)} MB uploaded).`,
+          error: `File exceeds maximum allowed size of 100 MB (${(file.size / (1024 * 1024)).toFixed(1)} MB uploaded).`,
         },
         { status: 413 }
       );
@@ -44,20 +48,20 @@ export async function POST(request: NextRequest) {
     // 2. MIME type check
     const fileType = file.type || "application/octet-stream";
     const fileExt = file.name.split(".").pop()?.toLowerCase();
-    const isAllowedExt = ["pdf", "txt", "md", "docx", "mp3", "mp4"].includes(fileExt || "");
+    const isAllowedExt = ["pdf", "txt", "md", "docx", "pptx", "mp3", "wav", "webm", "ogg", "mp4"].includes(fileExt || "");
 
     if (!ALLOWED_MIME_TYPES.has(fileType) && !isAllowedExt) {
       return NextResponse.json(
-        { error: "Unsupported file type. Supported formats: PDF, DOCX, TXT, Markdown, MP3, MP4." },
+        { error: "Unsupported file type. Supported formats: PDF, DOCX, PPTX, TXT, Markdown, MP3, WAV, WEBM, MP4." },
         { status: 415 }
       );
     }
 
-    // 3. User quota check & increment
-    const quota = await checkAndIncrementUploadQuota(user.id, file.size);
+    // 3. Verify plan quota & file size before accepting storage write
+    const quota = await getUploadQuotaStatus(user.id, file.size);
     if (!quota.allowed) {
       return NextResponse.json(
-        { error: `Upload quota exceeded: ${quota.resetMessage}` },
+        { error: quota.resetMessage, upgradeRequired: quota.remaining === 0 },
         { status: 429 }
       );
     }
@@ -72,6 +76,7 @@ export async function POST(request: NextRequest) {
     await storage.upload(key, buffer, {
       contentType: fileType,
     });
+    await recordStorageBytes(user.id, file.size);
 
     let fileUrl = "";
     try {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
 import { sql } from "@/lib/db";
 import { requireAuthUser } from "@/lib/auth/session";
 
@@ -44,27 +45,40 @@ export async function POST(request: NextRequest) {
 
     // Action 1: Record card review
     if (action === "review" && cardId) {
+      const targetId = String(cardId);
       const isKnown = Boolean(known);
       const masteryVal = isKnown ? 2 : 1;
 
-      await sql`
+      const updatedRows = await sql`
         UPDATE flashcards
         SET mastery = ${masteryVal},
             review_count = review_count + 1,
             next_review_at = NOW() + (${isKnown ? "3 days" : "1 day"}::interval)
-        WHERE id = ${cardId} AND user_id = ${user.id};
+        WHERE id = ${targetId} AND user_id = ${user.id}
+        RETURNING id;
       `;
+
+      if (updatedRows.length === 0) {
+        return NextResponse.json({ error: "Flashcard not found" }, { status: 404 });
+      }
 
       await sql`
         INSERT INTO flashcard_reviews (id, flashcard_id, user_id, known)
-        VALUES (${`rev-${Date.now()}`}, ${cardId}, ${user.id}, ${isKnown});
+        VALUES (${`rev-${crypto.randomUUID()}`}, ${targetId}, ${user.id}, ${isKnown});
       `;
 
-      return NextResponse.json({ success: true, cardId, known: isKnown });
+      return NextResponse.json({ success: true, cardId: targetId, known: isKnown });
     }
 
     // Action 2: Save deck of flashcards for document
     if (action === "save_deck" && documentId && Array.isArray(flashcards)) {
+      const docCheck = await sql`
+        SELECT id FROM documents WHERE id = ${documentId} AND user_id = ${user.id}
+      `;
+      if (docCheck.length === 0) {
+        return NextResponse.json({ error: "Document not found or access denied" }, { status: 404 });
+      }
+
       const setId = `set-${documentId}-${user.id.slice(0, 8)}`;
       await sql`
         INSERT INTO flashcard_sets (id, document_id, user_id, title, card_count)
@@ -72,9 +86,11 @@ export async function POST(request: NextRequest) {
         ON CONFLICT (id) DO UPDATE SET card_count = EXCLUDED.card_count;
       `;
 
+      const savedIds: string[] = [];
       for (let i = 0; i < flashcards.length; i++) {
         const fc = flashcards[i];
         const fcId = `fc-${documentId}-${i + 1}`;
+        savedIds.push(fcId);
         await sql`
           INSERT INTO flashcards (id, set_id, document_id, user_id, front, back, source_ref, mastery)
           VALUES (
@@ -94,7 +110,7 @@ export async function POST(request: NextRequest) {
         `;
       }
 
-      return NextResponse.json({ success: true, count: flashcards.length });
+      return NextResponse.json({ success: true, count: flashcards.length, ids: savedIds });
     }
 
     return NextResponse.json({ error: "Invalid action or parameters" }, { status: 400 });

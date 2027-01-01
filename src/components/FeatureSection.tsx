@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
+import { observeVideoInViewport } from "@/lib/observeVideo";
 import {
   MessageSquare,
   Upload,
@@ -41,14 +42,22 @@ export function FeatureSection() {
   const [activeSubTab, setActiveSubTab] = useState<"transcript" | "chapters">("transcript");
   const videoRef = useRef<HTMLVideoElement>(null);
 
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (!video.paused) {
+      requestAnimationFrame(() => setIsPlaying(true));
+    }
+    return observeVideoInViewport(video);
+  }, []);
+
   const toggleVideoPlay = () => {
-    if (!videoRef.current) return;
-    if (videoRef.current.paused) {
-      videoRef.current.play();
-      setIsPlaying(true);
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      video.play().catch(() => {});
     } else {
-      videoRef.current.pause();
-      setIsPlaying(false);
+      video.pause();
     }
   };
 
@@ -120,10 +129,13 @@ export function FeatureSection() {
                 <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black flex flex-col items-center justify-center border border-neutral-800/80 group">
                   <video
                     ref={videoRef}
+                    autoPlay
                     playsInline
                     loop
                     muted
-                    preload="none"
+                    preload="metadata"
+                    onPlay={() => setIsPlaying(true)}
+                    onPause={() => setIsPlaying(false)}
                     onClick={toggleVideoPlay}
                     className="w-full h-full object-cover cursor-pointer"
                   >

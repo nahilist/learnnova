@@ -8,11 +8,31 @@ import { ClosingCta } from "@/components/ClosingCta";
 export default function CareersPage() {
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (email.trim()) {
+    const cleanEmail = email.trim();
+    if (!cleanEmail) return;
+
+    setIsSubmitting(true);
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail, source: "careers" }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to save email.");
+      }
       setSubmitted(true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save email.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -61,12 +81,14 @@ export default function CareersPage() {
                 />
                 <button
                   type="submit"
-                  className="w-full sm:w-auto shrink-0 px-6 py-3 rounded-full bg-neutral-950 hover:bg-neutral-800 text-white font-medium text-sm transition-all duration-150 cursor-pointer shadow-xs active:scale-[0.98]"
+                  disabled={isSubmitting}
+                  className="w-full sm:w-auto shrink-0 px-6 py-3 rounded-full bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white font-medium text-sm transition-all duration-150 cursor-pointer shadow-xs active:scale-[0.98]"
                 >
-                  Notify Me
+                  {isSubmitting ? "Saving..." : "Notify Me"}
                 </button>
               </form>
             )}
+            {errorMsg && <p className="text-xs text-red-600 mt-2">{errorMsg}</p>}
           </div>
         </section>
 

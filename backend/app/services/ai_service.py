@@ -19,6 +19,8 @@ class AIService:
             self._groq_client = OpenAI(
                 api_key=settings.GROQ_API_KEY,
                 base_url=settings.GROQ_BASE_URL,
+                timeout=25.0,
+                max_retries=1,
             )
         return self._groq_client
 
@@ -28,6 +30,8 @@ class AIService:
             self._deepseek_client = OpenAI(
                 api_key=settings.DEEPSEEK_API_KEY,
                 base_url=settings.DEEPSEEK_BASE_URL,
+                timeout=25.0,
+                max_retries=1,
             )
         return self._deepseek_client
 
@@ -135,6 +139,26 @@ class AIService:
             return gemini_service.generate_json(prompt, system_instruction)
 
         raise ValueError("No configured AI provider available to generate JSON.")
+
+    def transcribe_audio(self, audio_bytes: bytes, filename: str = "recording.webm", mime_type: str = "audio/webm") -> str:
+        # 1. Primary: Groq Whisper API
+        if self.is_groq_active():
+            try:
+                transcript = self.groq_client.audio.transcriptions.create(
+                    model="whisper-large-v3-turbo",
+                    file=(filename, audio_bytes, mime_type),
+                )
+                text = getattr(transcript, "text", None) or (transcript if isinstance(transcript, str) else "")
+                if text and text.strip():
+                    return text.strip()
+            except Exception as e:
+                logger.error(f"Groq Whisper transcription error: {e}, attempting fallback...")
+
+        # 2. Secondary: Gemini Multimodal Audio
+        if gemini_service.is_configured():
+            return gemini_service.transcribe_audio(audio_bytes, mime_type=mime_type)
+
+        raise ValueError("No configured audio transcription provider (GROQ_API_KEY or GEMINI_API_KEY) is available.")
 
 
 ai_service = AIService()

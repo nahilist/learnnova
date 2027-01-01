@@ -14,25 +14,42 @@ export async function GET() {
     }
     const { user } = authCheck;
 
-    // Fetch user profile or initialize it
+    // Fetch user profile or initialize it, advancing daily study streak accurately
     await sql`
-      INSERT INTO profiles (id, user_id, email, name)
-      VALUES (${user.id}, ${user.id}, ${user.email}, ${user.name || null})
+      INSERT INTO profiles (id, user_id, email, name, study_streak, last_active_date)
+      VALUES (${user.id}, ${user.id}, ${user.email}, ${user.name || null}, 1, CURRENT_DATE)
       ON CONFLICT (user_id) DO UPDATE
-      SET last_active_date = CURRENT_DATE,
+      SET email = COALESCE(NULLIF(EXCLUDED.email, ''), profiles.email),
+          name = COALESCE(EXCLUDED.name, profiles.name),
+          study_streak = CASE
+            WHEN profiles.last_active_date = CURRENT_DATE THEN GREATEST(1, profiles.study_streak)
+            WHEN profiles.last_active_date = CURRENT_DATE - INTERVAL '1 day' THEN profiles.study_streak + 1
+            ELSE 1
+          END,
+          last_active_date = CURRENT_DATE,
           updated_at = NOW();
     `;
 
     const spacesResult = await sql`
-      SELECT id, title, count, bg_gradient as "bgGradient", description
-      FROM spaces
-      WHERE user_id = ${user.id}
-      ORDER BY created_at ASC
+      SELECT
+        s.id,
+        s.title,
+        (
+          SELECT COUNT(*)::int
+          FROM documents d
+          WHERE d.user_id = s.user_id AND d.space = s.title
+        ) as count,
+        s.bg_gradient as "bgGradient",
+        s.description
+      FROM spaces s
+      WHERE s.user_id = ${user.id}
+      ORDER BY s.created_at ASC
     `;
 
     const documentsResult = await sql`
       SELECT id, title, type, space, date, pages_or_duration as "pagesOrDuration",
-             summary_text as "summaryText", file_url as "fileUrl", status, failure_reason as "failureReason"
+             summary_text as "summaryText", file_url as "fileUrl", storage_key as "storageKey",
+             status, failure_reason as "failureReason"
       FROM documents
       WHERE user_id = ${user.id}
       ORDER BY created_at DESC

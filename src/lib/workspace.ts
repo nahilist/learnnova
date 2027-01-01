@@ -15,6 +15,9 @@ export interface DocumentItem {
   pagesOrDuration: string;
   summaryText: string;
   fileUrl?: string;
+  storageKey?: string;
+  pageCount?: number;
+  charCount?: number;
   status?: string;
   failureReason?: string;
 }
@@ -23,6 +26,10 @@ export interface WorkspaceData {
   spaces: SpaceItem[];
   documents: DocumentItem[];
   usage?: {
+    plan?: "free" | "pro" | "team";
+    billingCycle?: "monthly" | "yearly" | null;
+    totalUsed?: number;
+    totalLimit?: number;
     questionsUsed: number;
     questionsLimit: number;
     uploadsUsed: number;

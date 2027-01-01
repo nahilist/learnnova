@@ -1,10 +1,16 @@
+import io
 import time
 import hmac
 import hashlib
+import zipfile
+import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from app.main import app
 from app.core.config import settings
+from app.core.auth import DEV_DEFAULT_SECRET
 from app.services.document_service import document_service
+from app.api.documents import _validate_public_url
 
 client = TestClient(app)
 
@@ -132,3 +138,68 @@ def test_hmac_authentication_verification():
     }
     bad_res = client.post("/api/chat/ask", json={"message": "test"}, headers=bad_headers)
     assert bad_res.status_code == 401
+
+
+def test_production_rejects_extension_origin_bypass_and_dev_secret(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "BACKEND_SECRET", "prod-secret-value-at-least-32-chars")
+
+    # Spoofed chrome-extension origin must NOT bypass HMAC auth
+    bypass_res = client.post(
+        "/api/chat/ask",
+        json={"message": "Bypass attempt"},
+        headers={"Origin": "chrome-extension://abcdefghijklmnop", "X-User-Id": "victim-user"},
+    )
+    assert bypass_res.status_code == 401
+
+    # Signing with public dev secret must fail in production
+    timestamp = int(time.time())
+    payload = f"victim-user:{timestamp}".encode("utf-8")
+    dev_sig = hmac.new(DEV_DEFAULT_SECRET.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+    dev_sig_res = client.post(
+        "/api/chat/ask",
+        json={"message": "Dev secret attempt"},
+        headers={
+            "X-User-Id": "victim-user",
+            "X-Timestamp": str(timestamp),
+            "X-Signature": dev_sig,
+        },
+    )
+    assert dev_sig_res.status_code == 401
+
+
+def test_docx_and_pptx_extraction():
+    docx_buf = io.BytesIO()
+    with zipfile.ZipFile(docx_buf, "w") as zf:
+        zf.writestr(
+            "word/document.xml",
+            '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body><w:p><w:r><w:t>Mitochondrial ATP synthase produces ATP.</w:t></w:r></w:p></w:body></w:document>",
+        )
+    text, pages, chars, _ = document_service.extract_text_from_docx(docx_buf.getvalue())
+    assert "ATP synthase" in text
+    assert pages == 1
+    assert chars > 10
+
+    pptx_buf = io.BytesIO()
+    with zipfile.ZipFile(pptx_buf, "w") as zf:
+        zf.writestr(
+            "ppt/slides/slide1.xml",
+            '<?xml version="1.0"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+            'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody>'
+            "<a:p><a:r><a:t>Slide 1: Cellular Respiration</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>",
+        )
+    slide_text, slide_count, _, slide_pages = document_service.extract_text_from_pptx(pptx_buf.getvalue())
+    assert "Cellular Respiration" in slide_text
+    assert slide_count == 1
+    assert slide_pages[0]["page_number"] == 1
+
+
+def test_ssrf_blocks_private_urls():
+    with pytest.raises(HTTPException) as exc:
+        _validate_public_url("http://127.0.0.1:8000/api/health")
+    assert exc.value.status_code == 400
+
+    with pytest.raises(HTTPException) as exc2:
+        _validate_public_url("http://169.254.169.254/latest/meta-data/")
+    assert exc2.value.status_code == 400

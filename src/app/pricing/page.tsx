@@ -1,39 +1,112 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, ArrowRight, Sparkles, ChevronDown } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Check, ArrowRight, Sparkles, ChevronDown, AlertCircle } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
-import { ModalDemo } from "@/components/ModalDemo";
+import { authClient } from "@/lib/auth/client";
 
-export default function PricingPage() {
+type PlanStatus = {
+  plan: "free" | "pro" | "team";
+  billingCycle: "monthly" | "yearly" | null;
+  totalUsed: number;
+  totalLimit: number;
+};
+
+function PricingContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { data: session } = authClient.useSession();
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("yearly");
   const [expandedFaq, setExpandedFaq] = useState<number | null>(null);
+  const [dismissedLimitNotice, setDismissedLimitNotice] = useState(false);
+  const [rawPlanState, setRawPlanState] = useState<{
+    userId: string;
+    status: PlanStatus;
+  } | null>(null);
+  const [updatingPlan, setUpdatingPlan] = useState<"pro" | "team" | null>(null);
+  const [statusBanner, setStatusBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  const [modalState, setModalState] = useState<{
-    isOpen: boolean;
-    title: string;
-    subtitle: string;
-  }>({
-    isOpen: false,
-    title: "",
-    subtitle: "",
-  });
+  const sessionUserId = session?.user?.id;
+  const planStatus =
+    sessionUserId && rawPlanState?.userId === sessionUserId ? rawPlanState.status : null;
+  const limitReachedParam = !dismissedLimitNotice && searchParams.get("limit") === "reached";
 
-  const handleSelectPlan = (planName: string) => {
-    setModalState({
-      isOpen: true,
-      title: `Join the LearnNova ${planName} Priority List`,
-      subtitle:
-        "Pro & Team subscriptions are currently expanding to new cohorts. Free accounts receive 20 AI questions/day and 3 daily uploads at no charge.",
-    });
+  useEffect(() => {
+    if (!sessionUserId) return;
+    let active = true;
+    fetch("/api/profile")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.usage) return;
+        setRawPlanState({
+          userId: sessionUserId,
+          status: {
+            plan: data.usage.plan || "free",
+            billingCycle: data.usage.billingCycle ?? null,
+            totalUsed: Number(data.usage.totalUsed ?? 0),
+            totalLimit: Number(data.usage.totalLimit ?? 5),
+          },
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [sessionUserId]);
+
+  const handleSelectPlan = async (targetPlan: "pro" | "team") => {
+    if (!sessionUserId) {
+      router.push("/signin?next=/pricing");
+      return;
+    }
+    setUpdatingPlan(targetPlan);
+    setStatusBanner(null);
+    try {
+      const res = await fetch("/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan: targetPlan, billingCycle }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Unable to update plan.");
+      }
+      if (data.usage) {
+        setRawPlanState({
+          userId: sessionUserId,
+          status: {
+            plan: data.usage.plan || targetPlan,
+            billingCycle: data.usage.billingCycle ?? billingCycle,
+            totalUsed: Number(data.usage.totalUsed ?? 0),
+            totalLimit: Number(data.usage.totalLimit ?? 500),
+          },
+        });
+      }
+      setDismissedLimitNotice(true);
+      setStatusBanner({
+        type: "success",
+        text: `${targetPlan === "team" ? "Team & Lab" : "LearnNova Pro"} (${billingCycle === "yearly" ? "Yearly" : "Monthly"}) is now active.`,
+      });
+    } catch (err: unknown) {
+      setStatusBanner({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to activate plan.",
+      });
+    } finally {
+      setUpdatingPlan(null);
+    }
   };
+
+  const freeLimitExhausted =
+    planStatus?.plan === "free" && planStatus.totalUsed >= planStatus.totalLimit;
 
   const faqs = [
     {
       q: "What do I get with the Pro plan?",
-      a: "The Pro plan gives you unlimited AI chat questions, 50 document & video uploads per day (up to 100 MB per file), interactive audio/podcast tutor mode, unlimited active recall decks, and high-priority AI processing with zero wait times.",
+      a: "The Pro plan unlocks ongoing daily AI study sessions, 50 document & video uploads per day (up to 100 MB per file), interactive audio/podcast tutor mode, active recall decks, and priority AI processing.",
     },
     {
       q: "What do I get with the Team plan?",
@@ -41,7 +114,7 @@ export default function PricingPage() {
     },
     {
       q: "What are the limits for different plans?",
-      a: "Free accounts receive 20 AI questions/day and 3 uploads/day (up to 10 MB). Pro accounts receive unlimited questions, 50 uploads/day (up to 100 MB), and extended lecture summaries up to 3 hours per video or 500 pages per PDF.",
+      a: "Free accounts include 5 total free uses across document/YouTube uploads and AI tutor interactions (up to 10 MB per file). Once all 5 free uses are finished, upgrade to a Monthly or Yearly Pro or Team plan for high-volume daily use up to 100 MB per file.",
     },
     {
       q: "What payment methods do you offer?",
@@ -115,6 +188,54 @@ export default function PricingPage() {
           </div>
         </div>
 
+        {(limitReachedParam || freeLimitExhausted) && (
+          <div className="max-w-3xl mx-auto mb-8 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3.5 text-sm text-amber-950 flex items-center gap-3">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              You have used all 5 free uses. Select a <strong>Monthly</strong> or{" "}
+              <strong>Yearly</strong> plan below to continue.
+            </span>
+          </div>
+        )}
+
+        {statusBanner && (
+          <div
+            className={`max-w-3xl mx-auto mb-8 rounded-2xl border px-5 py-3.5 text-sm flex items-center justify-between gap-3 ${
+              statusBanner.type === "success"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+                : "border-rose-200 bg-rose-50 text-rose-900"
+            }`}
+          >
+            <span>{statusBanner.text}</span>
+            {statusBanner.type === "success" && (
+              <Link
+                href="/app"
+                className="font-semibold underline underline-offset-2 shrink-0 hover:opacity-80"
+              >
+                Open Workspace →
+              </Link>
+            )}
+          </div>
+        )}
+
+        {!statusBanner && planStatus && planStatus.plan !== "free" && (
+          <div className="max-w-3xl mx-auto mb-8 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3.5 text-sm text-emerald-950 flex items-center justify-between gap-3">
+            <span>
+              Active plan:{" "}
+              <strong>
+                {planStatus.plan === "team" ? "Team & Lab" : "LearnNova Pro"} (
+                {planStatus.billingCycle === "yearly" ? "Yearly" : "Monthly"})
+              </strong>
+            </span>
+            <Link
+              href="/app"
+              className="font-semibold underline underline-offset-2 shrink-0 hover:opacity-80"
+            >
+              Back to Workspace →
+            </Link>
+          </div>
+        )}
+
         {/* 3 Tier Pricing Cards: Free, Pro (Featured), Team */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8 max-w-6xl mx-auto mb-20 items-stretch">
           {/* Card 1: Free Starter */}
@@ -125,7 +246,7 @@ export default function PricingPage() {
                   Starter Free
                 </span>
                 <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-neutral-200/80 text-neutral-700">
-                  Free Forever
+                  5 Free Uses
                 </span>
               </div>
 
@@ -133,21 +254,21 @@ export default function PricingPage() {
                 <span className="text-4xl sm:text-5xl font-bold tracking-tight text-neutral-900">
                   $0
                 </span>
-                <span className="text-neutral-500 text-sm">/ month</span>
+                <span className="text-neutral-500 text-sm">/ trial</span>
               </div>
 
               <p className="text-xs sm:text-sm text-neutral-500 mb-6 pb-6 border-b border-neutral-200/80">
-                Ideal for individual students studying textbook chapters and lecture notes.
+                Try LearnNova with 5 total uses across uploads and AI tutor sessions.
               </p>
 
               <div className="space-y-3 text-xs sm:text-[13px] text-neutral-700">
                 <div className="flex items-start gap-2.5">
                   <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <span><strong>20 AI questions / day</strong> with page citations</span>
+                  <span><strong>5 total free uses</strong> (AI questions, quizzes, or uploads)</span>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <span><strong>3 document uploads / day</strong> (up to 10 MB)</span>
+                  <span>Upload files up to <strong>10 MB</strong> with page citations</span>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
@@ -165,13 +286,23 @@ export default function PricingPage() {
             </div>
 
             <div className="pt-8 mt-8 border-t border-neutral-200/80">
-              <Link
-                href="/app"
-                className="w-full py-3.5 px-6 rounded-full bg-neutral-950 hover:bg-neutral-800 text-white font-semibold text-sm transition-all shadow-xs active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>Start Free</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
+              {freeLimitExhausted ? (
+                <div className="w-full py-3.5 px-6 rounded-full bg-neutral-200 text-neutral-600 font-semibold text-sm text-center">
+                  5 / 5 Free Uses Used
+                </div>
+              ) : (
+                <Link
+                  href="/app"
+                  className="w-full py-3.5 px-6 rounded-full bg-neutral-950 hover:bg-neutral-800 text-white font-semibold text-sm transition-all shadow-xs active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>
+                    {planStatus?.plan === "free"
+                      ? `Continue Free (${Math.max(0, planStatus.totalLimit - planStatus.totalUsed)}/5 left)`
+                      : "Start Free (5 Uses)"}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              )}
             </div>
           </div>
 
@@ -205,7 +336,7 @@ export default function PricingPage() {
               <div className="space-y-3 text-xs sm:text-[13px] text-neutral-300">
                 <div className="flex items-start gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Unlimited AI questions</strong> with zero quotas</span>
+                  <span><strong>High-volume AI study chats</strong> (no 5-use cap)</span>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -233,10 +364,18 @@ export default function PricingPage() {
             <div className="pt-8 mt-8 border-t border-neutral-800">
               <button
                 type="button"
-                onClick={() => handleSelectPlan("Pro")}
-                className="w-full py-3.5 px-6 rounded-full bg-white hover:bg-neutral-100 text-neutral-950 font-semibold text-sm transition-all shadow-md active:scale-[0.98] cursor-pointer"
+                disabled={
+                  updatingPlan !== null ||
+                  (planStatus?.plan === "pro" && planStatus.billingCycle === billingCycle)
+                }
+                onClick={() => handleSelectPlan("pro")}
+                className="w-full py-3.5 px-6 rounded-full bg-white hover:bg-neutral-100 disabled:opacity-60 text-neutral-950 font-semibold text-sm transition-all shadow-md active:scale-[0.98] cursor-pointer disabled:cursor-default"
               >
-                Upgrade to Pro
+                {updatingPlan === "pro"
+                  ? "Activating..."
+                  : planStatus?.plan === "pro" && planStatus.billingCycle === billingCycle
+                    ? `Current Plan (${billingCycle === "yearly" ? "Yearly" : "Monthly"})`
+                    : `Upgrade to Pro (${billingCycle === "yearly" ? "Yearly" : "Monthly"})`}
               </button>
             </div>
           </div>
@@ -291,10 +430,18 @@ export default function PricingPage() {
             <div className="pt-8 mt-8 border-t border-neutral-200/80">
               <button
                 type="button"
-                onClick={() => handleSelectPlan("Team")}
-                className="w-full py-3.5 px-6 rounded-full bg-white hover:bg-neutral-100 border border-neutral-300 text-neutral-900 font-semibold text-sm transition-all shadow-2xs active:scale-[0.98] cursor-pointer"
+                disabled={
+                  updatingPlan !== null ||
+                  (planStatus?.plan === "team" && planStatus.billingCycle === billingCycle)
+                }
+                onClick={() => handleSelectPlan("team")}
+                className="w-full py-3.5 px-6 rounded-full bg-white hover:bg-neutral-100 disabled:opacity-60 border border-neutral-300 text-neutral-900 font-semibold text-sm transition-all shadow-2xs active:scale-[0.98] cursor-pointer disabled:cursor-default"
               >
-                Contact for Team
+                {updatingPlan === "team"
+                  ? "Activating..."
+                  : planStatus?.plan === "team" && planStatus.billingCycle === billingCycle
+                    ? `Current Plan (${billingCycle === "yearly" ? "Yearly" : "Monthly"})`
+                    : `Upgrade Team (${billingCycle === "yearly" ? "Yearly" : "Monthly"})`}
               </button>
             </div>
           </div>
@@ -340,16 +487,16 @@ export default function PricingPage() {
         </div>
       </main>
 
-      {/* Modal Demo / Waitlist */}
-      <ModalDemo
-        isOpen={modalState.isOpen}
-        onClose={() => setModalState((prev) => ({ ...prev, isOpen: false }))}
-        title={modalState.title}
-        subtitle={modalState.subtitle}
-      />
-
       {/* Global Footer */}
       <Footer onOpenDemo={() => {}} />
     </div>
+  );
+}
+
+export default function PricingPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-white" />}>
+      <PricingContent />
+    </Suspense>
   );
 }

@@ -11,6 +11,16 @@ class Settings(BaseSettings):
     
     # Shared secret for trusted server-to-server Next.js -> FastAPI communication
     BACKEND_SECRET: str = "learnnova-secure-backend-shared-secret-dev"
+    INTERNAL_API_SECRET: str = ""
+
+    @property
+    def resolved_backend_secret(self) -> str:
+        # Prefer explicit BACKEND_SECRET when customized, otherwise fall back to INTERNAL_API_SECRET
+        if self.BACKEND_SECRET and self.BACKEND_SECRET != "learnnova-secure-backend-shared-secret-dev":
+            return self.BACKEND_SECRET
+        if self.INTERNAL_API_SECRET:
+            return self.INTERNAL_API_SECRET
+        return self.BACKEND_SECRET
 
     # Database URL (Neon PostgreSQL)
     DATABASE_URL: str = ""

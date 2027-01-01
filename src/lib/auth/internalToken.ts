@@ -1,11 +1,24 @@
 import crypto from "crypto";
 
+const DEV_DEFAULT_SECRET = "learnnova-secure-backend-shared-secret-dev";
+
 function getInternalSecret(): string {
-  return (
+  const secret =
     process.env.BACKEND_SECRET ||
     process.env.LEARNNOVA_BACKEND_SECRET ||
-    "learnnova-secure-backend-shared-secret-dev"
-  );
+    process.env.INTERNAL_API_SECRET ||
+    "";
+
+  if (process.env.NODE_ENV === "production") {
+    if (!secret || secret === DEV_DEFAULT_SECRET) {
+      throw new Error(
+        "BACKEND_SECRET (or INTERNAL_API_SECRET) must be set to a strong secret in production."
+      );
+    }
+    return secret;
+  }
+
+  return secret || DEV_DEFAULT_SECRET;
 }
 /**
  * Generates HMAC signature and timestamp headers for Next.js -> FastAPI communication.
