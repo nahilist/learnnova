@@ -24,7 +24,7 @@ chrome.runtime.onInstalled.addListener(() => {
 
   // Default settings pointing to the authenticated LearnNova web app proxy
   chrome.storage.local.get(["webAppUrl"], (data) => {
-    if (!data.webAppUrl || data.webAppUrl === "http://localhost:3000" || data.webAppUrl === "http://127.0.0.1:3000") {
+    if (!data.webAppUrl) {
       chrome.storage.local.set({ webAppUrl: "https://learnnova-taupe.vercel.app" });
     }
   });

@@ -76,28 +76,27 @@ document.addEventListener("DOMContentLoaded", async () => {
   let currentQuizScore = 0;
   let currentFlashcardIndex = 0;
 
-  // Load configurable HTTPS web app endpoint (session-authenticated /api/backend proxy)
-  const storedCfg = await chrome.storage.local.get(["webAppUrl"]);
-  const webAppUrl = (storedCfg.webAppUrl || "https://learnnova-taupe.vercel.app").replace(/\/$/, "");
-  const apiUrl = `${webAppUrl}/api/backend`;
+  // Resolve active endpoint (Production Vercel/Render, Local Next.js, or Local FastAPI)
+  let webAppUrl = "https://learnnova-taupe.vercel.app";
+  let apiUrl = `${webAppUrl}/api/backend`;
+  let fetchCredentials = "include";
 
   async function checkServerHealth() {
-    if (!sidepanelStatus) return;
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2500);
-      const res = await fetch(`${apiUrl}/health`, { signal: controller.signal, credentials: "include" });
-      clearTimeout(timeout);
-      if (res.ok) {
-        sidepanelStatus.className = "status-badge status-online";
-        sidepanelStatus.querySelector(".status-label").textContent = "AI Online";
-        sidepanelStatus.title = "Learnnova AI Tutor is Online";
-        return true;
-      }
-    } catch {}
+    if (!sidepanelStatus) return false;
+    const resolved = await window.resolveLearnnovaBackend();
+    webAppUrl = resolved.webAppUrl;
+    apiUrl = resolved.apiUrl;
+    fetchCredentials = resolved.credentials;
+
+    if (resolved.ok) {
+      sidepanelStatus.className = "status-badge status-online";
+      sidepanelStatus.querySelector(".status-label").textContent = "AI Online";
+      sidepanelStatus.title = `Connected via ${resolved.label} (${resolved.apiUrl})`;
+      return true;
+    }
     sidepanelStatus.className = "status-badge status-offline";
     sidepanelStatus.querySelector(".status-label").textContent = "Offline";
-    sidepanelStatus.title = "AI Tutor is temporarily offline.";
+    sidepanelStatus.title = `AI Tutor offline (${resolved.error || "unreachable"} at ${apiUrl}/health).`;
     return false;
   }
 
@@ -121,14 +120,26 @@ document.addEventListener("DOMContentLoaded", async () => {
   // --------------------------------------------------------------------------
   // Detect Active Browser Tab
   // --------------------------------------------------------------------------
+  function isScriptableUrl(url) {
+    return Boolean(
+      url &&
+      /^https?:\/\//i.test(url) &&
+      !/^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)/i.test(url)
+    );
+  }
+
   async function syncActiveTab() {
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab) return;
+      if (currentTab?.url && tab.url && currentTab.url !== tab.url) {
+        activeContextData = { summary: "", takeaways: [], chapters: [], quizQuestions: [], flashcards: [], pageText: "" };
+      }
       currentTab = tab;
 
       isYouTube =
-        tab.url && (tab.url.includes("youtube.com/watch") || tab.url.includes("youtu.be/"));
+        Boolean(tab.url && (tab.url.includes("youtube.com/watch") || tab.url.includes("youtu.be/")));
+      const isPdf = Boolean(tab.url && /\.pdf(\?|#|$)/i.test(tab.url));
 
       stripTitle.textContent = tab.title || "Untitled Tab";
 
@@ -138,34 +149,47 @@ document.addEventListener("DOMContentLoaded", async () => {
         summaryHeroTitle.textContent = "Summarize YouTube Lecture";
         summaryHeroDesc.textContent =
           "Extract full video transcript, key takeaways, and timestamps automatically.";
-        btnGenerateText.textContent = "⚡ Summarize Video";
-      } else if (tab.url && tab.url.endsWith(".pdf")) {
+        btnGenerateText.textContent = "Summarize Video";
+      } else if (isPdf) {
         stripIcon.textContent = "📑";
         stripType.textContent = "PDF Document";
         summaryHeroTitle.textContent = "Study PDF Document";
         summaryHeroDesc.textContent =
           "Generate structured notes, active recall flashcards, and practice quiz.";
-        btnGenerateText.textContent = "⚡ Summarize PDF";
+        btnGenerateText.textContent = "Summarize PDF";
+      } else if (!isScriptableUrl(tab.url)) {
+        stripIcon.textContent = "🔒";
+        stripType.textContent = "Protected Tab";
+        summaryHeroTitle.textContent = "Open a Webpage or Video";
+        summaryHeroDesc.textContent =
+          "Browser internal and store pages cannot be read. Switch to an article or YouTube video.";
+        btnGenerateText.textContent = "Summarize Webpage";
       } else {
         stripIcon.textContent = "📄";
         stripType.textContent = "Web Article";
         summaryHeroTitle.textContent = "Study Web Article";
         summaryHeroDesc.textContent =
           "Turn this webpage into clean notes, takeaways, and study questions.";
-        btnGenerateText.textContent = "⚡ Summarize Webpage";
+        btnGenerateText.textContent = "Summarize Webpage";
       }
-    } catch (err) {
-      console.error("Failed to sync tab:", err);
+    } catch {
+      // Ignore transient tab-query errors while tabs are closing or switching
     }
   }
 
   await syncActiveTab();
+  chrome.tabs?.onActivated?.addListener(() => syncActiveTab());
+  chrome.tabs?.onUpdated?.addListener((_tabId, changeInfo, tab) => {
+    if (tab?.active && (changeInfo.url || changeInfo.title || changeInfo.status === "complete")) {
+      syncActiveTab();
+    }
+  });
 
   // Refresh sync button
   btnSyncTab.addEventListener("click", async () => {
     btnSyncTab.style.transform = "rotate(180deg)";
     setTimeout(() => (btnSyncTab.style.transform = "none"), 300);
-    await syncActiveTab();
+    await Promise.all([syncActiveTab(), checkServerHealth()]);
   });
 
   // Open Full Web App
@@ -177,7 +201,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Page Text Extractor (for non-YouTube web pages)
   // --------------------------------------------------------------------------
   async function extractWebpageContent() {
-    if (!currentTab || !currentTab.id) return "";
+    await syncActiveTab();
+    if (!currentTab || !currentTab.id || !isScriptableUrl(currentTab.url)) return "";
 
     try {
       const results = await chrome.scripting.executeScript({
@@ -186,6 +211,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           // Priority selectors for main article text
           const article = document.querySelector("article, main, .content, #content, [role='main']");
           const target = article || document.body;
+          if (!target) return "";
           // Clean out unwanted elements
           const clone = target.cloneNode(true);
           const removeSelectors = "header, footer, nav, script, style, noscript, iframe, .ads, .sidebar";
@@ -198,10 +224,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (results && results[0] && results[0].result) {
         return results[0].result;
       }
-    } catch (e) {
-      console.warn("Could not inject content extractor:", e);
+    } catch {
+      // Expected on restricted hosts, PDF viewers, or tabs without host permission
     }
-    return currentTab.title || "";
+    return "";
   }
 
   // --------------------------------------------------------------------------
@@ -214,12 +240,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     summaryLoading.classList.remove("hidden");
 
     try {
+      await syncActiveTab();
       if (isYouTube) {
         summaryLoadingText.textContent = "Fetching YouTube transcript & analyzing video...";
 
         const res = await fetch(`${apiUrl}/youtube/summarize`, {
           method: "POST",
-          credentials: "include",
+          credentials: fetchCredentials,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ url: currentTab.url }),
         });
@@ -243,12 +270,44 @@ document.addEventListener("DOMContentLoaded", async () => {
         };
 
         renderSummaryResults();
+      } else if (currentTab?.url && /\.pdf(\?|#|$)/i.test(currentTab.url)) {
+        summaryLoadingText.textContent = "Extracting PDF document & generating notes...";
+        const res = await fetch(`${apiUrl}/documents/process-url`, {
+          method: "POST",
+          credentials: fetchCredentials,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: currentTab.url }),
+        });
+
+        if (res.status === 401) {
+          throw new Error(`Please sign in at ${webAppUrl}/signin to summarize PDFs.`);
+        }
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || err.error || `Failed to summarize PDF (${res.status})`);
+        }
+
+        const data = await res.json();
+        activeContextData = {
+          summary: data.summary || "",
+          takeaways: data.keyTakeaways || [],
+          chapters: [],
+          quizQuestions: data.quizQuestions || [],
+          flashcards: data.flashcards || [],
+          pageText: data.summary || "",
+        };
+
+        renderSummaryResults();
       } else {
+        if (!isScriptableUrl(currentTab?.url)) {
+          throw new Error("Switch to a regular webpage (http/https) or YouTube video — protected browser pages cannot be read.");
+        }
+
         summaryLoadingText.textContent = "Extracting article text & generating notes...";
         const pageText = await extractWebpageContent();
 
         if (!pageText || pageText.length < 50) {
-          throw new Error("Page content is too short or protected to extract.");
+          throw new Error("Page content is too short or blocked. Allow site access for Learnnova and reload the page.");
         }
 
         activeContextData.pageText = pageText;
@@ -256,7 +315,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         // Ask AI tutor to generate structured summary
         const res = await fetch(`${apiUrl}/chat/ask`, {
           method: "POST",
-          credentials: "include",
+          credentials: fetchCredentials,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             message:
@@ -370,8 +429,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         },
         args: [seconds],
       });
-    } catch (e) {
-      console.warn("Could not seek video:", e);
+    } catch {
+      // Ignore seek errors on non-video or restricted tabs
     }
   }
 
@@ -466,7 +525,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       const res = await fetch(`${apiUrl}/chat/ask`, {
         method: "POST",
-        credentials: "include",
+        credentials: fetchCredentials,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: userText,
@@ -563,25 +622,33 @@ document.addEventListener("DOMContentLoaded", async () => {
     quizContainer.classList.add("hidden");
   });
 
+  async function getPracticeContext() {
+    const content =
+      activeContextData.summary ||
+      activeContextData.pageText ||
+      (await extractWebpageContent());
+    if (!content || content.length < 20) {
+      throw new Error("Open a readable webpage or generate Notes first.");
+    }
+    return content;
+  }
+
   // Generate Quiz
   btnGenerateQuiz.addEventListener("click", async () => {
     btnGenerateQuiz.disabled = true;
     btnGenerateQuiz.textContent = "Generating...";
 
     try {
-      const content =
-        activeContextData.summary ||
-        (await extractWebpageContent()) ||
-        currentTab?.title ||
-        "";
+      const content = await getPracticeContext();
 
       const res = await fetch(`${apiUrl}/study/quiz`, {
         method: "POST",
-        credentials: "include",
+        credentials: fetchCredentials,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content, count: 4, difficulty: "medium" }),
       });
 
+      if (res.status === 401) throw new Error(`Please sign in at ${webAppUrl}/signin first.`);
       if (!res.ok) throw new Error("Failed to generate quiz");
 
       const data = await res.json();
@@ -646,7 +713,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const qIdKey = String(q.id ?? index + 1);
             const submitRes = await fetch(`${apiUrl}/study/quiz/submit`, {
               method: "POST",
-              credentials: "include",
+              credentials: fetchCredentials,
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 quizId: activeContextData.quizId,
@@ -710,19 +777,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     btnGenerateFlashcards.textContent = "Generating...";
 
     try {
-      const content =
-        activeContextData.summary ||
-        (await extractWebpageContent()) ||
-        currentTab?.title ||
-        "";
+      const content = await getPracticeContext();
 
       const res = await fetch(`${apiUrl}/study/flashcards`, {
         method: "POST",
-        credentials: "include",
+        credentials: fetchCredentials,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content, count: 5 }),
       });
 
+      if (res.status === 401) throw new Error(`Please sign in at ${webAppUrl}/signin first.`);
       if (!res.ok) throw new Error("Failed to generate flashcards");
 
       const data = await res.json();

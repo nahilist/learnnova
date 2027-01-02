@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 
 describe("LearnNova Production Route & Asset Validation", () => {
   const rootDir = process.cwd();
@@ -111,5 +112,47 @@ describe("LearnNova Production Route & Asset Validation", () => {
     assert.ok(quotasContent.includes("evaluateQuotaStatus"), "Pure quota evaluation helper is missing");
     assert.ok(profileApiContent.includes("billingCycle") && profileApiContent.includes("monthly") && profileApiContent.includes("yearly"), "Profile API must support monthly/yearly plan upgrades");
     assert.ok(pricingContent.includes("5 Free Uses") && !pricingContent.includes("20 AI questions"), "Pricing page must show 5 free uses limit");
+  });
+
+  it("should resolve extension backend endpoints across production and local servers", async () => {
+    const backendJs = fs.readFileSync(path.join(rootDir, "extension/backend.js"), "utf-8");
+
+    async function runResolver(stored, okUrls, healthData = { status: "online" }) {
+      const ctx = {
+        window: {},
+        AbortController,
+        setTimeout,
+        clearTimeout,
+        chrome: { storage: { local: { get: async () => stored } } },
+        fetch: async (url) => ({ ok: okUrls.includes(url), status: okUrls.includes(url) ? 200 : 404, json: async () => healthData }),
+      };
+      vm.runInNewContext(backendJs, ctx);
+      return ctx.window.resolveLearnnovaBackend();
+    }
+
+    const prod = await runResolver({}, ["https://learnnova-taupe.vercel.app/api/backend/health"]);
+    assert.equal(prod.ok, true);
+    assert.equal(prod.apiUrl, "https://learnnova-taupe.vercel.app/api/backend");
+
+    const localApp = await runResolver({}, ["http://localhost:3000/api/backend/health"]);
+    assert.equal(localApp.ok, true);
+    assert.equal(localApp.apiUrl, "http://localhost:3000/api/backend");
+    assert.equal(localApp.webAppUrl, "http://localhost:3000");
+
+    const renderDev = await runResolver({}, ["https://learnnova-clel.onrender.com/api/health"]);
+    assert.equal(renderDev.ok, true);
+    assert.equal(renderDev.apiUrl, "https://learnnova-clel.onrender.com/api");
+
+    const renderProdDirect = await runResolver({}, ["https://learnnova-clel.onrender.com/api/health"], { status: "online", environment: "production" });
+    assert.equal(renderProdDirect.ok, false);
+
+    const localFastApi = await runResolver({}, ["http://localhost:8000/api/health"]);
+    assert.equal(localFastApi.ok, true);
+    assert.equal(localFastApi.apiUrl, "http://localhost:8000/api");
+    assert.equal(localFastApi.credentials, "omit");
+
+    const customRender = await runResolver({ apiUrl: "https://my-service.onrender.com" }, ["https://my-service.onrender.com/api/health"]);
+    assert.equal(customRender.ok, true);
+    assert.equal(customRender.apiUrl, "https://my-service.onrender.com/api");
   });
 });

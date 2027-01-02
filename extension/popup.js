@@ -14,11 +14,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   const summarizeBtnText = document.getElementById("summarize-btn-text");
   const btnOpenWebApp = document.getElementById("btn-open-webapp");
 
-  // Load configurable web app endpoint (routes via session-authenticated /api/backend proxy)
-  const stored = await chrome.storage.local.get(["webAppUrl"]);
-  const webAppUrl = (stored.webAppUrl || "https://learnnova-taupe.vercel.app").replace(/\/$/, "");
-  const apiUrl = `${webAppUrl}/api/backend`;
-
   // Query Active Tab
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
@@ -29,42 +24,39 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   if (activeTab) {
     pageTitle.textContent = activeTab.title || "Untitled Page";
-    pageUrl.textContent = activeTab.url ? new URL(activeTab.url).hostname : "";
+    try {
+      pageUrl.textContent = activeTab.url ? new URL(activeTab.url).hostname : "";
+    } catch {
+      pageUrl.textContent = "";
+    }
 
     if (isYouTube) {
       pillIcon.textContent = "🎥";
       pillText.textContent = "YouTube Video";
-      summarizeBtnText.textContent = "⚡ Summarize YouTube Video";
+      summarizeBtnText.textContent = "Summarize YouTube Video";
     } else if (activeTab.url && activeTab.url.endsWith(".pdf")) {
       pillIcon.textContent = "📑";
       pillText.textContent = "PDF Document";
-      summarizeBtnText.textContent = "⚡ Summarize PDF Document";
+      summarizeBtnText.textContent = "Summarize PDF Document";
     } else {
       pillIcon.textContent = "📄";
       pillText.textContent = "Web Article / Page";
-      summarizeBtnText.textContent = "⚡ Summarize Webpage";
+      summarizeBtnText.textContent = "Summarize Webpage";
     }
   }
 
-  // Check Backend Health
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2500);
-    const res = await fetch(`${apiUrl}/api/health`, { signal: controller.signal });
-    clearTimeout(timeout);
+  const resolved = await window.resolveLearnnovaBackend();
+  const webAppUrl = resolved.webAppUrl;
 
-    if (res.ok) {
-      const data = await res.json();
-      statusBadge.classList.add("status-online");
-      statusLabel.textContent = data.primary_ai_provider ? "AI Ready" : "Online";
-      statusBadge.title = `Connected to ${data.app || "Learnnova"} (${data.primary_ai_provider || "Online"})`;
-    } else {
-      throw new Error("HTTP error " + res.status);
-    }
-  } catch {
+  if (resolved.ok) {
+    const data = resolved.health || {};
+    statusBadge.classList.add("status-online");
+    statusLabel.textContent = data.primary_ai_provider ? "AI Ready" : "Online";
+    statusBadge.title = `Connected via ${resolved.label} (${resolved.apiUrl}) — ${data.primary_ai_provider || "Online"}`;
+  } else {
     statusBadge.classList.add("status-offline");
     statusLabel.textContent = "Offline";
-    statusBadge.title = "AI Tutor is temporarily offline.";
+    statusBadge.title = `AI Tutor offline (${resolved.error || "unreachable"} at ${resolved.apiUrl}/health).`;
   }
 
   // Open in Side Panel
