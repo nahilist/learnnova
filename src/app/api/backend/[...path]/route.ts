@@ -60,70 +60,69 @@ async function handleProxy(request: NextRequest, { params }: { params: Promise<{
     );
   }
 
-  // Health check does not strictly require auth
-  const isPublicEndpoint = subpath === "health";
-  const user = await getAuthenticatedUser();
-
-  if (!isPublicEndpoint && !user) {
-    return NextResponse.json(
-      { error: "Authentication required. Your session has expired or is invalid." },
-      { status: 401 }
-    );
-  }
-
-  // Enforce AI question quotas on chat & study generation endpoints
-  const isAiQuestionEndpoint =
-    subpath.startsWith("chat/ask") ||
-    subpath.startsWith("study/flashcards") ||
-    subpath === "study/quiz";
-
-  if (isAiQuestionEndpoint && user) {
-    const quota = await checkAndIncrementQuestionQuota(user.id);
-    if (!quota.allowed) {
-      return NextResponse.json(
-        { error: quota.resetMessage, upgradeRequired: true },
-        { status: 429 }
-      );
-    }
-  }
-
-  // Enforce upload/free-tier quota on ingestion endpoints
-  const isUploadIngestionEndpoint =
-    subpath.startsWith("documents/") || subpath.startsWith("youtube/summarize");
-
-  if (isUploadIngestionEndpoint && user) {
-    const quota = await getUploadQuotaStatus(user.id, 0);
-    if (!quota.allowed) {
-      return NextResponse.json(
-        { error: quota.resetMessage, upgradeRequired: true },
-        { status: 429 }
-      );
-    }
-  }
-
   const backendBase = getBackendBaseUrl();
   const search = request.nextUrl.search;
   const targetUrl = `${backendBase}/api/${subpath}${search}`;
-
-  const forwardHeaders = new Headers();
-  const contentType = request.headers.get("content-type");
-  if (contentType) {
-    forwardHeaders.set("Content-Type", contentType);
-  }
-  forwardHeaders.set("Accept", request.headers.get("accept") || "application/json");
-
-  if (user) {
-    const secureHeaders = createInternalBackendHeaders(user.id, user.email);
-    for (const [k, v] of Object.entries(secureHeaders)) {
-      forwardHeaders.set(k, v);
-    }
-  }
-
-  let body: ArrayBuffer | undefined = undefined;
+  let stage: "proxy" | "upstream" = "proxy";
 
   try {
+    // Health check does not strictly require auth
+    const isPublicEndpoint = subpath === "health";
+    const user = await getAuthenticatedUser();
+
+    if (!isPublicEndpoint && !user) {
+      return NextResponse.json(
+        { error: "Authentication required. Your session has expired or is invalid." },
+        { status: 401 }
+      );
+    }
+
+    // Enforce AI question quotas on chat & study generation endpoints
+    const isAiQuestionEndpoint =
+      subpath.startsWith("chat/ask") ||
+      subpath.startsWith("study/flashcards") ||
+      subpath === "study/quiz";
+
+    if (isAiQuestionEndpoint && user) {
+      const quota = await checkAndIncrementQuestionQuota(user.id);
+      if (!quota.allowed) {
+        return NextResponse.json(
+          { error: quota.resetMessage, upgradeRequired: true },
+          { status: 429 }
+        );
+      }
+    }
+
+    // Enforce upload/free-tier quota on ingestion endpoints
+    const isUploadIngestionEndpoint =
+      subpath.startsWith("documents/") || subpath.startsWith("youtube/summarize");
+
+    if (isUploadIngestionEndpoint && user) {
+      const quota = await getUploadQuotaStatus(user.id, 0);
+      if (!quota.allowed) {
+        return NextResponse.json(
+          { error: quota.resetMessage, upgradeRequired: true },
+          { status: 429 }
+        );
+      }
+    }
+
+    const forwardHeaders = new Headers();
+    const contentType = request.headers.get("content-type");
+    if (contentType) {
+      forwardHeaders.set("Content-Type", contentType);
+    }
+    forwardHeaders.set("Accept", request.headers.get("accept") || "application/json");
+
+    if (user) {
+      const secureHeaders = createInternalBackendHeaders(user.id, user.email);
+      for (const [k, v] of Object.entries(secureHeaders)) {
+        forwardHeaders.set(k, v);
+      }
+    }
+
     const method = request.method;
-    body = method !== "GET" && method !== "HEAD" ? await request.arrayBuffer() : undefined;
+    const body = method !== "GET" && method !== "HEAD" ? await request.arrayBuffer() : undefined;
 
     // Server-side quiz grading against Postgres when quizId/documentId is stored
     if (subpath === "study/quiz/submit" && user && body) {
@@ -158,6 +157,7 @@ async function handleProxy(request: NextRequest, { params }: { params: Promise<{
         : 60000;
     const localFallbackUrl = `http://127.0.0.1:8000/api/${subpath}${search}`;
 
+    stage = "upstream";
     let upstreamResponse: Response;
     try {
       upstreamResponse = await fetchUpstream(
@@ -234,6 +234,14 @@ async function handleProxy(request: NextRequest, { params }: { params: Promise<{
       responseHeaders.set("Content-Type", upstreamContentType);
     }
 
+    if (!upstreamResponse.ok && (!upstreamContentType || !upstreamContentType.includes("application/json"))) {
+      const text = new TextDecoder().decode(responseData).trim();
+      return NextResponse.json(
+        { error: text ? `Backend returned ${upstreamResponse.status}: ${text.slice(0, 200)}` : `Backend returned HTTP ${upstreamResponse.status}` },
+        { status: upstreamResponse.status }
+      );
+    }
+
     return new NextResponse(responseData, {
       status: upstreamResponse.status,
       headers: responseHeaders,
@@ -244,6 +252,14 @@ async function handleProxy(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json(
         { error: "AI Tutor request timed out. Please try asking a shorter question or try again." },
         { status: 504 }
+      );
+    }
+
+    if (stage === "proxy") {
+      console.error(`Backend proxy setup error on ${targetUrl}:`, error?.message);
+      return NextResponse.json(
+        { error: error?.message || "Backend proxy configuration error." },
+        { status: 500 }
       );
     }
 
